@@ -114,6 +114,8 @@ pub enum TransactionDetails {
     None,
     Dividend(Dividend),
     FxConversion(FxConversion),
+    /// A Buy or Sell.
+    Trade(crate::Trade),
 }
 
 /// An exchange of one currency for another outside any Trade or Dividend.

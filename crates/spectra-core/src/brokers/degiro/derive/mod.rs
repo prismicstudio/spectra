@@ -15,6 +15,7 @@ mod fx_conversion;
 mod internal;
 mod overridden;
 mod single_row;
+mod trade;
 mod withdrawal;
 
 use chrono::NaiveDate;
@@ -35,8 +36,9 @@ const GROUPING_RULES: &[GroupingRule] = &[
     overridden::group,
     withdrawal::group,
     internal::group,
-    // Trades take FX pairs with an Order Id; Dividends the automatic ones
-    // that settle them; the rest are FX Conversions.
+    // Trades take FX pairs with an Order Id, so they run before Dividends
+    // (which take the automatic ones that settle them); the rest are FX Conversions.
+    trade::group,
     dividend::group,
     fx_conversion::group,
 ];

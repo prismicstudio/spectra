@@ -14,6 +14,7 @@ mod import;
 pub mod migrations;
 mod money;
 mod overrides;
+mod trades;
 mod transactions;
 
 use std::path::Path;
@@ -32,6 +33,7 @@ pub use import::{
 };
 pub use money::{Currency, Money};
 pub use rust_decimal::Decimal;
+pub use trades::{Trade, TradeSide};
 pub use transactions::{
     DerivedTransaction, Dividend, FxConversion, InstrumentRef, RawRowId, Transaction,
     TransactionDetails, TransactionId, TransactionQuery, TransactionType,

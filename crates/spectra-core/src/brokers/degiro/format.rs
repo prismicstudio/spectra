@@ -167,7 +167,6 @@ pub(super) struct Row {
     pub isin: String,
     pub description: String,
     /// FX rate on the foreign leg of a currency conversion.
-    #[allow(dead_code)] // read by the Trade and Dividend groupings
     pub fx: Option<Decimal>,
     pub amount: Option<Money>,
     pub order_id: Option<String>,

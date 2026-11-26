@@ -256,13 +256,14 @@ fn the_sample_export_accounts_for_every_row() {
     assert_eq!(
         counts,
         vec![
+            (TransactionType::Buy, 12),
+            (TransactionType::Sell, 7),
             (TransactionType::Dividend, 6),
             (TransactionType::Fee, 1),
             (TransactionType::Deposit, 1),
             (TransactionType::Withdrawal, 1),
             (TransactionType::Interest, 1),
             (TransactionType::Internal, 10),
-            (TransactionType::Unclassified, 19),
         ]
     );
     let transactions = spectra
