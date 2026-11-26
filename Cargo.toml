@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = ["crates/spectra-core", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+repository = "https://github.com/lorenzodejong/spectra"
+
+[workspace.dependencies]
+spectra-core = { path = "crates/spectra-core" }
+log = "0.4"
+rusqlite = { version = "0.43", features = ["bundled"] }
+rust_decimal = { version = "1", features = ["serde-str"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tempfile = "3"
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

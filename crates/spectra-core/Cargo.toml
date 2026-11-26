@@ -1,0 +1,18 @@
+[package]
+name = "spectra-core"
+description = "Spectra's domain core: Broker Adapters, ledger, Holdings, persistence. Tauri-free."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+log.workspace = true
+rusqlite.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true

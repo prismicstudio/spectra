@@ -1,0 +1,42 @@
+//! Spectra's domain core.
+//!
+//! Everything goes through the [`Spectra`] facade: open it on a SQLite file (or in
+//! memory for tests) and call its operations, which return serialisable view
+//! models. This crate has no Tauri dependency (ADR 0001).
+
+mod accounts;
+mod error;
+pub mod migrations;
+mod money;
+
+use std::path::Path;
+
+use rusqlite::Connection;
+
+pub use accounts::{Account, AccountId};
+pub use error::{Error, Result};
+pub use money::{Currency, Money};
+pub use rust_decimal::Decimal;
+
+/// The core facade: the single entry point for every domain operation.
+pub struct Spectra {
+    conn: Connection,
+}
+
+impl Spectra {
+    /// Opens (creating if needed) the database file at `path` and migrates it.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        Self::from_connection(Connection::open(path)?)
+    }
+
+    /// Opens a fresh, private in-memory database. Used by tests.
+    pub fn open_in_memory() -> Result<Self> {
+        Self::from_connection(Connection::open_in_memory()?)
+    }
+
+    fn from_connection(mut conn: Connection) -> Result<Self> {
+        conn.pragma_update(None, "foreign_keys", true)?;
+        migrations::apply(&mut conn, migrations::CORE_NAMESPACE, migrations::CORE)?;
+        Ok(Self { conn })
+    }
+}
