@@ -11,6 +11,7 @@ mod corporate_actions;
 mod data;
 mod dividends;
 mod error;
+mod holding_detail;
 mod holdings;
 mod import;
 pub mod market;
@@ -31,6 +32,7 @@ pub use dividends::{
     DividendAmounts, DividendPeriod, DividendQuery, DividendSummary, InstrumentDividends,
 };
 pub use error::{Error, Result};
+pub use holding_detail::{HoldingDetail, HoldingDetailQuery, HoldingDividend, YieldOnCost};
 pub use holdings::{CostBasis, Holding, HoldingQuery};
 pub use import::{
     ImportFile, ImportId, ImportReport, ImportSummary, RawRow, ReportRow, ReportTransaction,

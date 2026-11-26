@@ -173,7 +173,7 @@ struct PaidDividend {
 
 /// Running sums per original currency.
 #[derive(Default)]
-struct Totals(BTreeMap<Currency, Sums>);
+pub(crate) struct Totals(BTreeMap<Currency, Sums>);
 
 #[derive(Default)]
 struct Sums {
@@ -192,7 +192,7 @@ impl Totals {
         totals
     }
 
-    fn add(&mut self, dividend: &Dividend) {
+    pub(crate) fn add(&mut self, dividend: &Dividend) {
         let sums = self.0.entry(dividend.gross.currency).or_default();
         sums.gross += dividend.gross.amount;
         sums.withholding_tax += dividend.withholding_tax.amount;
@@ -202,7 +202,7 @@ impl Totals {
         }
     }
 
-    fn amounts(&self) -> Vec<DividendAmounts> {
+    pub(crate) fn amounts(&self) -> Vec<DividendAmounts> {
         self.0
             .iter()
             .map(|(&currency, sums)| DividendAmounts {
