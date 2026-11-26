@@ -1,0 +1,14 @@
+# Template for `reference/expected-holdings.toml`, read by
+# `crates/spectra-core/tests/reconciliation.rs`.
+#
+# Copy it into the gitignored `reference/` directory (or the directory
+# `SPECTRA_REFERENCE_DIR` points to) and list every open position exactly as
+# your broker shows it today, by ISIN. Positions not listed must be closed in
+# Spectra too. Never commit the copy: it describes your real portfolio.
+#
+# Values below are fake. Quantities are strings (decimals allowed) or integers.
+
+[holdings]
+NL0000000016 = "10"
+US0000000028 = 5
+IE0000000038 = "3"
