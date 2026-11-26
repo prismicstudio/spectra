@@ -5,9 +5,11 @@
 
 use std::sync::Arc;
 
+use spectra_core::Currency;
 use spectra_core::NaiveDate;
 use spectra_core::market::{
-    ListingRef, ListingResolver, OpenFigi, PriceProvider, UreqClient, Yahoo,
+    Ecb, Frankfurter, FxProvider, ListingRef, ListingResolver, OpenFigi, PriceProvider, UreqClient,
+    Yahoo,
 };
 
 #[test]
@@ -38,6 +40,22 @@ fn yahoo_prices_apple() {
         .unwrap();
     assert_eq!(currency.as_str(), "USD");
     assert!(close.date <= today);
+}
+
+#[test]
+#[ignore = "network"]
+fn ecb_and_frankfurter_publish_dollar_rates() {
+    let today = chrono_today();
+    let usd = [Currency::new("USD").unwrap()];
+    let from = today - chrono::Days::new(10);
+    for provider in [
+        &Ecb::new(Arc::new(UreqClient::default())) as &dyn FxProvider,
+        &Frankfurter::new(Arc::new(UreqClient::default())),
+    ] {
+        let rates = provider.euro_rates(&usd, from, today).unwrap();
+        assert!(!rates.is_empty(), "{}", provider.source());
+        assert!(rates.iter().all(|r| r.currency == usd[0]));
+    }
 }
 
 fn chrono_today() -> NaiveDate {

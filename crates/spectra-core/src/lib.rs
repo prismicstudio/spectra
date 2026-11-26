@@ -19,6 +19,7 @@ pub mod migrations;
 mod money;
 mod overrides;
 mod sectors;
+mod settings;
 mod trades;
 mod transactions;
 
@@ -41,6 +42,7 @@ pub use import::{
 };
 pub use money::{Currency, Money};
 pub use rust_decimal::Decimal;
+pub use settings::Settings;
 pub use trades::{Trade, TradeSide};
 pub use transactions::{
     DerivedTransaction, Dividend, FxConversion, InstrumentRef, RawRowId, Transaction,

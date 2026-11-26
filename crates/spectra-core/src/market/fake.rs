@@ -8,10 +8,10 @@ use chrono::NaiveDate;
 
 use super::http::{HttpClient, HttpRequest, HttpResponse, TransportError};
 use super::{
-    DailyClose, ListingCandidate, ListingRef, ListingResolver, PriceProvider, PriceSeries,
-    ProviderError,
+    DailyClose, FxProvider, FxRate, ListingCandidate, ListingRef, ListingResolver, PriceProvider,
+    PriceSeries, ProviderError,
 };
-use crate::Currency;
+use crate::{Currency, Decimal};
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -205,5 +205,71 @@ impl PriceProvider for FakePrices {
                 .copied()
                 .collect(),
         })
+    }
+}
+
+/// Arguments of one [`FxProvider::euro_rates`] call.
+pub type FxCall = (Vec<Currency>, NaiveDate, NaiveDate);
+
+/// An FX provider serving fixed euro rates, or a set error. Records each
+/// request.
+pub struct FakeFx {
+    source: &'static str,
+    rates: Mutex<Vec<FxRate>>,
+    failure: Mutex<Option<ProviderError>>,
+    calls: Mutex<Vec<FxCall>>,
+}
+
+impl FakeFx {
+    pub fn new(source: &'static str) -> Self {
+        Self {
+            source,
+            rates: Mutex::default(),
+            failure: Mutex::default(),
+            calls: Mutex::default(),
+        }
+    }
+
+    /// Adds a rate: `rate` units of `currency` per 1 EUR on `date`.
+    pub fn rate(&self, currency: &str, date: NaiveDate, rate: &str) {
+        lock(&self.rates).push(FxRate {
+            date,
+            currency: Currency::new(currency).expect("currency"),
+            rate: rate.parse::<Decimal>().expect("decimal"),
+        });
+    }
+
+    /// Every later request fails with `error` (`None` to recover).
+    pub fn fail_with(&self, error: Option<ProviderError>) {
+        *lock(&self.failure) = error;
+    }
+
+    pub fn calls(&self) -> Vec<FxCall> {
+        lock(&self.calls).clone()
+    }
+}
+
+impl FxProvider for FakeFx {
+    fn source(&self) -> &'static str {
+        self.source
+    }
+
+    fn euro_rates(
+        &self,
+        currencies: &[Currency],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<FxRate>, ProviderError> {
+        lock(&self.calls).push((currencies.to_vec(), from, to));
+        if let Some(error) = lock(&self.failure).clone() {
+            return Err(error);
+        }
+        let mut rates: Vec<FxRate> = lock(&self.rates)
+            .iter()
+            .filter(|r| currencies.contains(&r.currency) && (from..=to).contains(&r.date))
+            .copied()
+            .collect();
+        rates.sort_by_key(|r| (r.date, r.currency));
+        Ok(rates)
     }
 }

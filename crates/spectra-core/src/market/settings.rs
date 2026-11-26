@@ -7,7 +7,7 @@ use std::sync::Arc;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use super::{Eodhd, HttpClient, OpenFigi, Providers, Yahoo};
+use super::{Ecb, Eodhd, Frankfurter, HttpClient, OpenFigi, Providers, Yahoo};
 use crate::{Error, Result, Spectra};
 
 const EODHD_KEY: &str = "eodhd_api_key";
@@ -49,13 +49,17 @@ pub struct MarketSettings {
 }
 
 impl Providers {
-    /// The keyless defaults plus EODHD when the user has a key, in `order`.
+    /// The keyless defaults (FX: ECB, then Frankfurter) plus EODHD when the
+    /// user has a key, in `order`.
     pub fn configured(
         http: Arc<dyn HttpClient>,
         eodhd_key: Option<&str>,
         order: PriceProviderOrder,
     ) -> Self {
-        let providers = Self::none().with_resolver(Arc::new(OpenFigi::new(http.clone())));
+        let providers = Self::none()
+            .with_resolver(Arc::new(OpenFigi::new(http.clone())))
+            .with_fx(Arc::new(Ecb::new(http.clone())))
+            .with_fx(Arc::new(Frankfurter::new(http.clone())));
         let yahoo = Arc::new(Yahoo::new(http.clone()));
         let Some(key) = eodhd_key else {
             return providers.with_prices(yahoo);
@@ -107,7 +111,7 @@ impl Spectra {
             }))
     }
 
-    fn setting(&self, key: &str) -> Result<Option<String>> {
+    pub(crate) fn setting(&self, key: &str) -> Result<Option<String>> {
         Ok(self
             .conn
             .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
@@ -116,7 +120,7 @@ impl Spectra {
             .optional()?)
     }
 
-    fn set_setting(&self, key: &str, value: Option<&str>) -> Result<()> {
+    pub(crate) fn set_setting(&self, key: &str, value: Option<&str>) -> Result<()> {
         match value {
             Some(value) => self.conn.execute(
                 "INSERT INTO settings (key, value) VALUES (?1, ?2)

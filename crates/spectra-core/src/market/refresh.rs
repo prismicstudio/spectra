@@ -1,7 +1,9 @@
 //! Market-data refresh: resolve new ISINs to Listings, choose each
-//! Instrument's Listing, and fetch the missing daily closes of open
-//! Holdings. Runs in three phases so the network part needs no database:
-//! [`Plan`] (read) → [`Plan::fetch`] (providers only) → `apply` (write).
+//! Instrument's Listing, fetch the missing daily closes of open Holdings
+//! and the missing FX reference rates. Runs in three phases so the network
+//! part needs no database: [`Plan`] (read) → [`Plan::fetch`] (providers
+//! only) → `apply` (write). [`Plan::fetch`] is the only place providers are
+//! called, and Offline Mode yields a plan that fetches nothing.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -10,8 +12,9 @@ use chrono::NaiveDate;
 use rusqlite::{OptionalExtension, Transaction as SqlTransaction, params};
 use serde::{Deserialize, Serialize};
 
+use super::fx::{FxPlan, store_rates};
 use super::listings::{Candidate, choose};
-use super::{ListingCandidate, ListingRef, PriceSeries, ProviderError, Providers, now_utc};
+use super::{FxRate, ListingCandidate, ListingRef, PriceSeries, ProviderError, Providers, now_utc};
 use crate::{Currency, HoldingQuery, Result, Spectra, TransactionQuery, TransactionType};
 
 const REFRESHED_ON: &str = "prices_refreshed_on";
@@ -41,14 +44,18 @@ impl RefreshRequest {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshReport {
-    /// Nothing done: an automatic refresh already ran today.
+    /// Nothing done: an automatic refresh already ran today, or Offline Mode.
     pub skipped: bool,
+    /// Skipped because Offline Mode is on.
+    pub offline: bool,
     /// ISINs resolved to Listings by this refresh.
     pub resolved: Vec<String>,
     /// ISINs no provider knows.
     pub unresolved: Vec<String>,
     /// Daily closes added.
     pub prices_added: usize,
+    /// FX reference rates added.
+    pub rates_added: usize,
     pub failures: Vec<RefreshFailure>,
     /// Providers that rejected their key and are skipped for the rest of
     /// the session (e.g. `EODHD`); a fallback answered instead.
@@ -73,8 +80,9 @@ impl Spectra {
         self
     }
 
-    /// Resolves new ISINs, chooses Listings and fetches missing daily closes.
-    /// Provider failures are reported, never raised.
+    /// Resolves new ISINs, chooses Listings and fetches missing daily closes
+    /// and FX rates. Provider failures are reported, never raised. In
+    /// Offline Mode nothing is fetched.
     pub fn refresh_market_data(&self, request: &RefreshRequest) -> Result<RefreshReport> {
         let plan = self.plan_refresh(request)?;
         let fetched = plan.fetch(&self.providers);
@@ -97,6 +105,15 @@ impl Spectra {
     }
 
     fn plan_refresh(&self, request: &RefreshRequest) -> Result<Plan> {
+        if self.settings()?.offline_mode {
+            return Ok(Plan {
+                today: request.today,
+                skipped: true,
+                offline: true,
+                instruments: Vec::new(),
+                fx: None,
+            });
+        }
         let last: Option<String> = self
             .conn
             .query_row(
@@ -109,7 +126,9 @@ impl Spectra {
         let mut plan = Plan {
             today: request.today,
             skipped,
+            offline: false,
             instruments: Vec::new(),
+            fx: None,
         };
         if skipped {
             return Ok(plan);
@@ -180,12 +199,14 @@ impl Spectra {
                 listings,
             });
         }
+        plan.fx = self.plan_fx(request.today)?;
         Ok(plan)
     }
 
     fn apply_refresh(&self, fetched: Fetched) -> Result<RefreshReport> {
         let mut report = RefreshReport {
             skipped: fetched.skipped,
+            offline: fetched.offline,
             failures: fetched.failures,
             disabled_sources: fetched.disabled_sources,
             ..RefreshReport::default()
@@ -234,6 +255,9 @@ impl Spectra {
                     )?;
                 }
             }
+        }
+        if let Some(rates) = &fetched.rates {
+            report.rates_added += store_rates(&tx, &rates.rates, rates.source, &rates.fetched_at)?;
         }
         tx.execute(
             "INSERT INTO market_state (key, value) VALUES (?1, ?2)
@@ -341,7 +365,15 @@ struct Planned {
 pub(crate) struct Plan {
     today: NaiveDate,
     skipped: bool,
+    offline: bool,
     instruments: Vec<Planned>,
+    fx: Option<FxPlan>,
+}
+
+struct RatesFetch {
+    source: &'static str,
+    fetched_at: String,
+    rates: Vec<FxRate>,
 }
 
 struct Resolution {
@@ -361,6 +393,8 @@ struct PriceFetch {
 pub(crate) struct Fetched {
     today: NaiveDate,
     skipped: bool,
+    offline: bool,
+    rates: Option<RatesFetch>,
     resolutions: Vec<Resolution>,
     /// (ISIN, sources asked)
     not_found: Vec<(String, String)>,
@@ -391,6 +425,8 @@ impl Plan {
         let mut fetched = Fetched {
             today: self.today,
             skipped: self.skipped,
+            offline: self.offline,
+            rates: None,
             resolutions: Vec::new(),
             not_found: Vec::new(),
             choices: Vec::new(),
@@ -402,6 +438,9 @@ impl Plan {
             return fetched;
         }
         let mut new_listings = resolve(&self, providers, &mut fetched);
+        if let Some(fx) = &self.fx {
+            fetch_rates(fx, self.today, providers, &mut fetched);
+        }
 
         for planned in self.instruments {
             let mut candidates = planned.listings;
@@ -472,6 +511,7 @@ impl Plan {
             .resolvers
             .disabled()
             .chain(providers.prices.disabled())
+            .chain(providers.fx.disabled())
             .map(String::from)
             .collect();
         fetched
@@ -539,4 +579,31 @@ fn resolve(
         }
     }
     found
+}
+
+/// Fetches the planned FX rates through the FX chain.
+fn fetch_rates(plan: &FxPlan, today: NaiveDate, providers: &Providers, fetched: &mut Fetched) {
+    if providers.fx.is_empty() {
+        return;
+    }
+    match providers
+        .fx
+        .first(|p| p.euro_rates(&plan.currencies, plan.from, today))
+    {
+        Ok((rates, source)) => {
+            fetched.rates = Some(RatesFetch {
+                source,
+                fetched_at: now_utc(),
+                rates,
+            });
+        }
+        Err(errors) => {
+            let (source, message) = describe(&errors);
+            fetched.failures.push(RefreshFailure {
+                subject: "FX rates".into(),
+                source,
+                message,
+            });
+        }
+    }
 }

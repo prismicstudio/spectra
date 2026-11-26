@@ -1,17 +1,22 @@
-//! Market data: Listing resolution and prices from swappable providers
+//! Market data: Listing resolution, prices and FX rates from swappable providers
 //! (ADR 0006, `docs/research/market-data-sources.md`).
 //!
-//! Providers implement [`ListingResolver`] or [`PriceProvider`] and talk to
+//! Providers implement [`ListingResolver`], [`PriceProvider`] or
+//! [`FxProvider`] and talk to
 //! the network only through an injected [`HttpClient`]. A [`Providers`] set
 //! holds them in fallback order; the facade is built with one
 //! ([`crate::Spectra::with_providers`]) and uses it in
 //! [`crate::Spectra::refresh_market_data`]. Everything fetched is cached in
-//! SQLite with its source and fetch time.
+//! SQLite with its source and fetch time. In Offline Mode a refresh calls
+//! no provider at all.
 
 mod chain;
+mod ecb;
 mod eodhd;
 mod exchanges;
 pub mod fake;
+mod frankfurter;
+mod fx;
 pub mod http;
 mod listings;
 mod openfigi;
@@ -29,7 +34,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Currency, Decimal};
 
+pub use ecb::Ecb;
 pub use eodhd::Eodhd;
+pub use frankfurter::Frankfurter;
+pub use fx::{FxQuote, FxRates};
 pub use http::{HttpClient, HttpRequest, HttpResponse, Method, TransportError, UreqClient};
 pub use listings::{Listing, ListingId};
 pub use openfigi::OpenFigi;
@@ -154,11 +162,33 @@ pub trait PriceProvider: Send + Sync {
     }
 }
 
+/// A euro reference rate: units of `currency` per 1 EUR on `date`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FxRate {
+    pub date: NaiveDate,
+    pub currency: Currency,
+    pub rate: Decimal,
+}
+
+/// Supplies euro reference rates; any cross rate goes through the euro.
+pub trait FxProvider: Send + Sync {
+    fn source(&self) -> &'static str;
+    /// Rates for `currencies` (the euro itself is skipped) on the
+    /// publication days in `from..=to`, oldest first.
+    fn euro_rates(
+        &self,
+        currencies: &[Currency],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<FxRate>, ProviderError>;
+}
+
 /// The market-data providers the facade uses, each kind in fallback order.
 #[derive(Default)]
 pub struct Providers {
     pub(crate) resolvers: Chain<dyn ListingResolver>,
     pub(crate) prices: Chain<dyn PriceProvider>,
+    pub(crate) fx: Chain<dyn FxProvider>,
 }
 
 impl Providers {
@@ -167,11 +197,21 @@ impl Providers {
         Self::default()
     }
 
-    /// The keyless defaults (ADR 0006): OpenFIGI for Listings, Yahoo for prices.
+    /// The keyless defaults (ADR 0006): OpenFIGI for Listings, Yahoo for
+    /// prices, ECB reference rates for FX with Frankfurter as fallback.
     pub fn keyless(http: Arc<dyn HttpClient>) -> Self {
         Self::none()
             .with_resolver(Arc::new(OpenFigi::new(http.clone())))
-            .with_prices(Arc::new(Yahoo::new(http)))
+            .with_prices(Arc::new(Yahoo::new(http.clone())))
+            .with_fx(Arc::new(Ecb::new(http.clone())))
+            .with_fx(Arc::new(Frankfurter::new(http)))
+    }
+
+    /// Appends an FX provider, tried after those already added.
+    pub fn with_fx(mut self, provider: Arc<dyn FxProvider>) -> Self {
+        let source = provider.source();
+        self.fx.push(provider, source);
+        self
     }
 
     /// Appends a Listing resolver, tried after those already added.
