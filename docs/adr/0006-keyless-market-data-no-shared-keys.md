@@ -1,0 +1,3 @@
+# Keyless market data by default; never ship a shared API key or proxy
+
+The app works on first launch without any API key: OpenFIGI (Listing resolution), Yahoo's unofficial chart endpoint (prices, dividend history) and ECB reference rates (FX), all behind provider traits. Providers that need a key (e.g. EODHD) are optional and use the user's own key. Spectra never embeds a shared key or runs a relay server, because keyed providers' terms forbid redistribution and a proxy would break local-first. Yahoo's terms are a grey area and the endpoint may break, which is why it sits behind a swappable trait. See `docs/research/market-data-sources.md`.
