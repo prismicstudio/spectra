@@ -34,6 +34,8 @@ export const RefreshReportSchema = z.object({
   failures: z.array(
     z.object({ subject: z.string(), source: z.string(), message: z.string() })
   ),
+  /** Providers that rejected their key; skipped until the key changes. */
+  disabledSources: z.array(z.string()),
 })
 
 export type RefreshReport = z.infer<typeof RefreshReportSchema>
@@ -71,4 +73,30 @@ export function setListingOverride(isin: string, listing: number | null) {
     isin,
     listing,
   })
+}
+
+/** Mirrors `spectra_core::market::PriceProviderOrder`. */
+export const PriceProviderOrderSchema = z.enum(["eodhdFirst", "yahooFirst"])
+
+export type PriceProviderOrder = z.infer<typeof PriceProviderOrderSchema>
+
+/** Mirrors `spectra_core::market::MarketSettings`; never carries the key. */
+export const MarketSettingsSchema = z.object({
+  hasEodhdKey: z.boolean(),
+  priceOrder: PriceProviderOrderSchema,
+})
+
+export type MarketSettings = z.infer<typeof MarketSettingsSchema>
+
+export function marketSettings() {
+  return command("market_settings", MarketSettingsSchema)
+}
+
+/** Stores the user's own EODHD key locally, or clears it with `null`. */
+export function setEodhdKey(key: string | null) {
+  return command("set_eodhd_key", z.null(), { key })
+}
+
+export function setPriceProviderOrder(order: PriceProviderOrder) {
+  return command("set_price_provider_order", z.null(), { order })
 }

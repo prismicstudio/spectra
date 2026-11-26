@@ -17,6 +17,7 @@ import {
   restoreDatabase,
 } from "@/api/data"
 import type { ImportSummary } from "@/api/imports"
+import { MarketDataCard } from "@/components/market-data-settings"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -46,6 +47,7 @@ export function SettingsScreen() {
         }}
       />
       <ImportsCard {...imports} accounts={accounts.accounts} />
+      <MarketDataCard />
       <DataCard />
     </div>
   )

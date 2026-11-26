@@ -425,7 +425,18 @@ function MarketStatus() {
       </span>
     )
   }
-  if (!report || report.failures.length === 0) return null
+  if (!report) return null
+  const rejected = report.disabledSources
+  if (rejected.length > 0) {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400">
+        <TriangleAlertIcon className="size-3.5" />
+        {rejected.join(", ")} rejected your API key and is off for this session;
+        using the fallback. Check the key in Settings.
+      </span>
+    )
+  }
+  if (report.failures.length === 0) return null
   return (
     <span
       className="inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400"

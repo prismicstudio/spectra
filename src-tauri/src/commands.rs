@@ -2,10 +2,12 @@
 //! no domain logic lives here (ADR 0001).
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use spectra_core::market::{ListingId, RefreshReport, RefreshRequest};
+use spectra_core::market::{
+    ListingId, MarketSettings, PriceProviderOrder, RefreshReport, RefreshRequest, UreqClient,
+};
 use spectra_core::{
     Account, AccountId, DividendQuery, DividendSummary, Holding, HoldingDetail, HoldingDetailQuery,
     HoldingQuery, ImportFile, ImportId, ImportReport, ImportSummary, RawRow, RawRowId, Spectra,
@@ -66,6 +68,12 @@ impl From<spectra_core::Error> for CommandError {
 }
 
 pub type CommandResult<T> = Result<T, CommandError>;
+
+/// Rebuilds the market-data providers from the stored settings (EODHD key,
+/// provider order). Run on open and whenever those settings may change.
+pub fn configure_providers(spectra: &mut Spectra) -> spectra_core::Result<()> {
+    spectra.configure_providers(Arc::new(UreqClient::default()))
+}
 
 #[tauri::command]
 pub fn list_accounts(core: State<'_, Core>) -> CommandResult<Vec<Account>> {
@@ -129,12 +137,18 @@ pub fn backup_database(core: State<'_, Core>, path: PathBuf) -> CommandResult<()
 
 #[tauri::command]
 pub fn restore_database(core: State<'_, Core>, path: PathBuf) -> CommandResult<()> {
-    core.with_mut(|s| s.restore_from(&path))
+    core.with_mut(|s| {
+        s.restore_from(&path)?;
+        configure_providers(s)
+    })
 }
 
 #[tauri::command]
 pub fn delete_all_data(core: State<'_, Core>) -> CommandResult<()> {
-    core.with(|s| s.delete_all_data())
+    core.with_mut(|s| {
+        s.delete_all_data()?;
+        configure_providers(s)
+    })
 }
 
 #[tauri::command]
@@ -231,4 +245,29 @@ pub fn list_sectors(core: State<'_, Core>) -> CommandResult<Vec<String>> {
 #[tauri::command(async)]
 pub fn refresh_market_data(core: State<'_, Core>, force: bool) -> CommandResult<RefreshReport> {
     Spectra::refresh_shared(&core.0, &RefreshRequest::now(force)).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub fn market_settings(core: State<'_, Core>) -> CommandResult<MarketSettings> {
+    core.with(|s| s.market_settings())
+}
+
+/// Stores or clears the user's EODHD key; never logged or returned.
+#[tauri::command]
+pub fn set_eodhd_key(core: State<'_, Core>, key: Option<String>) -> CommandResult<()> {
+    core.with_mut(|s| {
+        s.set_eodhd_key(key.as_deref())?;
+        configure_providers(s)
+    })
+}
+
+#[tauri::command]
+pub fn set_price_provider_order(
+    core: State<'_, Core>,
+    order: PriceProviderOrder,
+) -> CommandResult<()> {
+    core.with_mut(|s| {
+        s.set_price_provider_order(order)?;
+        configure_providers(s)
+    })
 }
