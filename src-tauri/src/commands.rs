@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::Serialize;
-use spectra_core::market::{RefreshReport, RefreshRequest};
+use spectra_core::market::{ListingId, RefreshReport, RefreshRequest};
 use spectra_core::{
-    Account, AccountId, DividendQuery, DividendSummary, Holding, HoldingQuery, ImportFile,
-    ImportId, ImportReport, ImportSummary, RawRow, RawRowId, Spectra, Transaction,
-    TransactionQuery, TransactionType,
+    Account, AccountId, DividendQuery, DividendSummary, Holding, HoldingDetail, HoldingDetailQuery,
+    HoldingQuery, ImportFile, ImportId, ImportReport, ImportSummary, RawRow, RawRowId, Spectra,
+    Transaction, TransactionQuery, TransactionType,
 };
 use tauri::State;
 
@@ -190,6 +190,41 @@ pub fn dividend_summary(
 #[tauri::command]
 pub fn list_holdings(core: State<'_, Core>, query: HoldingQuery) -> CommandResult<Vec<Holding>> {
     core.with(|s| s.list_holdings(&query))
+}
+
+#[tauri::command]
+pub fn holding_detail(
+    core: State<'_, Core>,
+    account: Option<AccountId>,
+    isin: String,
+) -> CommandResult<HoldingDetail> {
+    core.with(|s| s.holding_detail(&HoldingDetailQuery::now(account, isin)))
+}
+
+/// Sets (or with `None` clears) the Listing override, then refreshes so the
+/// new Listing's prices are fetched. Runs off the main thread.
+#[tauri::command(async)]
+pub fn set_listing_override(
+    core: State<'_, Core>,
+    isin: String,
+    listing: Option<ListingId>,
+) -> CommandResult<RefreshReport> {
+    core.with(|s| s.set_listing_override(&isin, listing))?;
+    Spectra::refresh_shared(&core.0, &RefreshRequest::now(true)).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub fn set_sector(
+    core: State<'_, Core>,
+    isin: String,
+    sector: Option<String>,
+) -> CommandResult<()> {
+    core.with(|s| s.set_sector(&isin, sector.as_deref()))
+}
+
+#[tauri::command]
+pub fn list_sectors(core: State<'_, Core>) -> CommandResult<Vec<String>> {
+    core.with(|s| s.sectors())
 }
 
 /// Runs off the main thread; the database lock is released while fetching.

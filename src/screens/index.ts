@@ -10,6 +10,7 @@ import {
 import type { Screen } from "@/app/registry"
 import { DashboardScreen } from "./dashboard"
 import { DividendsScreen } from "./dividends"
+import { HoldingDetailScreen } from "./holding-detail"
 import { HoldingsScreen } from "./holdings"
 import { ImportScreen } from "./import"
 import { SettingsScreen } from "./settings"
@@ -30,6 +31,12 @@ export const coreScreens: Screen[] = [
     icon: BriefcaseIcon,
     component: HoldingsScreen,
     nav: { group: "main", order: 20 },
+  },
+  {
+    path: "holdings/:isin",
+    title: "Holding",
+    icon: BriefcaseIcon,
+    component: HoldingDetailScreen,
   },
   {
     path: "transactions",

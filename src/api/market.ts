@@ -45,3 +45,30 @@ export type RefreshReport = z.infer<typeof RefreshReportSchema>
 export function refreshMarketData(force: boolean) {
   return command("refresh_market_data", RefreshReportSchema, { force })
 }
+
+/** Mirrors `spectra_core::market::Listing`: a candidate for pricing. */
+export const ListingSchema = z.object({
+  id: z.number().int(),
+  isin: z.string(),
+  /** OpenFIGI exchange code. */
+  exchange: z.string(),
+  ticker: z.string(),
+  name: z.string().nullable(),
+  currency: z.string().nullable(),
+  assetType: z.string(),
+  chosen: z.boolean(),
+  overridden: z.boolean(),
+})
+
+export type Listing = z.infer<typeof ListingSchema>
+
+/**
+ * Prices the Instrument from `listing` (`null` returns to the automatic
+ * choice), then refreshes so the new Listing's prices are fetched.
+ */
+export function setListingOverride(isin: string, listing: number | null) {
+  return command("set_listing_override", RefreshReportSchema, {
+    isin,
+    listing,
+  })
+}

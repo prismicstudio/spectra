@@ -65,7 +65,7 @@ function NavGroup({
 
 function NavItem({ screen }: { screen: Screen }) {
   const href = screenHref(screen)
-  const isActive = useMatch({ path: href, end: true }) !== null
+  const isActive = useMatch({ path: href, end: screen.path === "" }) !== null
 
   return (
     <SidebarMenuItem>

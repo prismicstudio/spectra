@@ -223,7 +223,12 @@ function HoldingRow({ holding }: { holding: Holding }) {
       <TableCell>
         <div className="flex flex-col">
           <span>
-            {holding.instrument.name}
+            <Link
+              to={detailHref(holding)}
+              className="font-medium underline-offset-4 hover:underline"
+            >
+              {holding.instrument.name}
+            </Link>
             {holding.closed ? (
               <span className="ml-2 text-xs">(closed)</span>
             ) : null}
@@ -348,6 +353,14 @@ function ScopeSelect({
       </SelectContent>
     </Select>
   )
+}
+
+/** The Holding detail page of this row (Account or Portfolio). */
+function detailHref(holding: Holding) {
+  const isin = encodeURIComponent(holding.instrument.isin)
+  return holding.accountId === null
+    ? `/holdings/${isin}`
+    : `/holdings/${isin}?account=${holding.accountId}`
 }
 
 function amount(money?: Money) {

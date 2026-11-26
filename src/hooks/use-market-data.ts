@@ -22,11 +22,19 @@ function set(next: Partial<MarketDataState>) {
 }
 
 /** Refreshes market data; `force` for the manual button. */
-export async function refresh(force: boolean) {
+export function refresh(force: boolean) {
+  return track(() => refreshMarketData(force))
+}
+
+/**
+ * Runs a command that ends in a refresh (e.g. a Listing override), so views
+ * reload once it finished.
+ */
+export async function track(run: () => Promise<RefreshReport>) {
   if (state.refreshing) return
   set({ refreshing: true })
   try {
-    const report = await refreshMarketData(force)
+    const report = await run()
     set({
       refreshing: false,
       report: report.skipped ? state.report : report,

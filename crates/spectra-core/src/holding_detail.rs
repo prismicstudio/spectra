@@ -26,6 +26,17 @@ pub struct HoldingDetailQuery {
     pub today: NaiveDate,
 }
 
+impl HoldingDetailQuery {
+    /// A query ending the trailing twelve months on the machine's local date.
+    pub fn now(account: Option<AccountId>, isin: String) -> Self {
+        Self {
+            account,
+            isin,
+            today: chrono::Local::now().date_naive(),
+        }
+    }
+}
+
 /// One Dividend received on the Holding.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

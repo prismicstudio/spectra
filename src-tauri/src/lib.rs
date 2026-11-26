@@ -91,6 +91,10 @@ pub fn run() {
             commands::dividend_summary,
             commands::list_holdings,
             commands::refresh_market_data,
+            commands::holding_detail,
+            commands::set_listing_override,
+            commands::set_sector,
+            commands::list_sectors,
         ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {
