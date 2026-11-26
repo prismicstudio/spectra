@@ -6,8 +6,9 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use spectra_core::{
-    Account, AccountId, DividendQuery, DividendSummary, ImportFile, ImportId, ImportReport,
-    ImportSummary, RawRow, RawRowId, Spectra, Transaction, TransactionQuery, TransactionType,
+    Account, AccountId, DividendQuery, DividendSummary, Holding, HoldingQuery, ImportFile,
+    ImportId, ImportReport, ImportSummary, RawRow, RawRowId, Spectra, Transaction,
+    TransactionQuery, TransactionType,
 };
 use tauri::State;
 
@@ -183,4 +184,9 @@ pub fn dividend_summary(
     query: DividendQuery,
 ) -> CommandResult<DividendSummary> {
     core.with(|s| s.dividend_summary(&query))
+}
+
+#[tauri::command]
+pub fn list_holdings(core: State<'_, Core>, query: HoldingQuery) -> CommandResult<Vec<Holding>> {
+    core.with(|s| s.list_holdings(&query))
 }

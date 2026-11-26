@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import { formatMoney } from "@/api/money"
 import {
@@ -10,14 +10,27 @@ import {
 } from "@/api/overrides"
 import {
   listTransactions,
+  TransactionTypeSchema,
   transactionTypeLabels,
   type Transaction,
+  type TransactionQuery,
+  type TransactionType,
 } from "@/api/transactions"
 import { RawRowsTable } from "@/components/raw-rows-table"
 import { RequiresImports } from "@/components/requires-imports"
+import { SortableHead, useSorted } from "@/components/sortable-head"
 import { TypePicker, type OverrideType } from "@/components/type-picker"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import {
   Card,
   CardContent,
@@ -40,6 +53,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { useAccounts } from "@/hooks/use-accounts"
 
 export function TransactionsScreen() {
   return (
@@ -49,21 +63,56 @@ export function TransactionsScreen() {
   )
 }
 
+const ALL = "all"
+
+interface Filters {
+  from: string
+  to: string
+  type: TransactionType | typeof ALL
+  isin: string
+  account: string
+}
+
+const NO_FILTERS: Filters = {
+  from: "",
+  to: "",
+  type: ALL,
+  isin: ALL,
+  account: ALL,
+}
+
+function toQuery(filters: Filters): TransactionQuery {
+  return {
+    from: filters.from || undefined,
+    to: filters.to || undefined,
+    types: filters.type === ALL ? undefined : [filters.type],
+    isin: filters.isin === ALL ? undefined : filters.isin,
+    account: filters.account === ALL ? undefined : Number(filters.account),
+  }
+}
+
 function TransactionsLedger() {
+  const { accounts } = useAccounts()
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS)
   const [transactions, setTransactions] = useState<Transaction[]>()
+  const [instruments, setInstruments] = useState<Map<string, string>>()
   const [review, setReview] = useState<RawRow[]>([])
   const [loadError, setLoadError] = useState<Error>()
   const [selected, setSelected] = useState<Transaction>()
   // Bumped after an Override changes, which re-derives every Transaction.
   const [version, setVersion] = useState(0)
 
+  // The Instrument choices: every Instrument in the ledger.
   useEffect(() => {
     let cancelled = false
-    Promise.all([listTransactions(), reviewList()]).then(
-      ([loaded, unclassified]) => {
+    listTransactions().then(
+      (all) => {
         if (cancelled) return
-        setTransactions(loaded)
-        setReview(unclassified)
+        const found = new Map<string, string>()
+        for (const t of all) {
+          if (t.instrument) found.set(t.instrument.isin, t.instrument.name)
+        }
+        setInstruments(found)
       },
       (error: Error) => !cancelled && setLoadError(error)
     )
@@ -72,70 +121,198 @@ function TransactionsLedger() {
     }
   }, [version])
 
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([listTransactions(toQuery(filters)), reviewList()]).then(
+      ([loaded, unclassified]) => {
+        if (cancelled) return
+        setTransactions(loaded)
+        setReview(unclassified)
+        setLoadError(undefined)
+      },
+      (error: Error) => !cancelled && setLoadError(error)
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [filters, version])
+
   const reload = () => {
     setSelected(undefined)
     setVersion((v) => v + 1)
   }
 
-  if (loadError) {
-    return (
-      <p className="p-6 text-sm text-destructive">
-        Could not load Transactions: {loadError.message}
-      </p>
-    )
-  }
-  if (transactions === undefined) return null
+  const accountNames = useMemo(
+    () => new Map((accounts ?? []).map((a) => [a.id, a.name])),
+    [accounts]
+  )
+
+  const { sorted, sort, toggle } = useSorted(
+    transactions,
+    {
+      date: (t) => `${t.date}-${String(t.id).padStart(12, "0")}`,
+      type: (t) => transactionTypeLabels[t.transactionType],
+      instrument: (t) => t.instrument?.name.toLowerCase(),
+      account: (t) => accountNames.get(t.accountId),
+      amount: (t) => (t.amount ? Number(t.amount.amount) : undefined),
+    },
+    { key: "date", direction: "desc" }
+  )
+
+  const set = (patch: Partial<Filters>) =>
+    setFilters((current) => ({ ...current, ...patch }))
+
+  const typeItems = [
+    { label: "All types", value: ALL },
+    ...TransactionTypeSchema.options.map((type) => ({
+      label: transactionTypeLabels[type],
+      value: type,
+    })),
+  ]
+  const instrumentItems = [
+    { label: "All Instruments", value: ALL },
+    ...[...(instruments ?? new Map<string, string>())]
+      .sort(([, a], [, b]) => a.localeCompare(b))
+      .map(([isin, name]) => ({ label: name, value: isin })),
+  ]
+  const accountItems = [
+    { label: "All Accounts", value: ALL },
+    ...(accounts ?? []).map((a) => ({ label: a.name, value: String(a.id) })),
+  ]
 
   return (
-    <div className="flex flex-col gap-6 p-4 lg:p-6">
+    <div className="flex flex-col gap-4 p-4 lg:p-6">
       {review.length > 0 ? (
         <ReviewCard rows={review} onChanged={reload} />
       ) : null}
-      <div className="overflow-hidden rounded-lg border">
-        <Table>
-          <TableHeader className="bg-muted">
-            <TableRow>
-              <TableHead>Date</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Instrument</TableHead>
-              <TableHead>Description</TableHead>
-              <TableHead className="text-right">Amount</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {transactions.map((transaction) => (
-              <TableRow
-                key={transaction.id}
-                className="cursor-pointer"
-                onClick={() => setSelected(transaction)}
-              >
-                <TableCell className="tabular-nums">
-                  {transaction.date}
-                </TableCell>
-                <TableCell>
-                  <TypeBadge transaction={transaction} />
-                </TableCell>
-                <TableCell>
-                  {transaction.instrument ? (
-                    <div className="flex flex-col">
-                      <span>{transaction.instrument.name}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {transaction.instrument.isin}
-                      </span>
-                    </div>
-                  ) : null}
-                </TableCell>
-                <TableCell className="max-w-80 truncate text-muted-foreground">
-                  {transaction.description}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {transaction.amount ? formatMoney(transaction.amount) : ""}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+      <div className="flex flex-wrap items-end gap-3">
+        <Label className="flex flex-col items-start gap-1 text-xs">
+          From
+          <Input
+            type="date"
+            value={filters.from}
+            onChange={(e) => set({ from: e.target.value })}
+            className="w-40"
+          />
+        </Label>
+        <Label className="flex flex-col items-start gap-1 text-xs">
+          To
+          <Input
+            type="date"
+            value={filters.to}
+            onChange={(e) => set({ to: e.target.value })}
+            className="w-40"
+          />
+        </Label>
+        <FilterSelect
+          label="Transaction Type"
+          items={typeItems}
+          value={filters.type}
+          onChange={(type) => set({ type: type as Filters["type"] })}
+        />
+        <FilterSelect
+          label="Instrument"
+          items={instrumentItems}
+          value={filters.isin}
+          onChange={(isin) => set({ isin })}
+        />
+        <FilterSelect
+          label="Account"
+          items={accountItems}
+          value={filters.account}
+          onChange={(account) => set({ account })}
+        />
+        <Button
+          variant="ghost"
+          onClick={() => setFilters(NO_FILTERS)}
+          disabled={filters === NO_FILTERS}
+        >
+          Clear filters
+        </Button>
       </div>
+      {loadError ? (
+        <p className="text-sm text-destructive">
+          Could not load Transactions: {loadError.message}
+        </p>
+      ) : sorted === undefined ? null : (
+        <div className="overflow-x-auto rounded-lg border">
+          <Table>
+            <TableHeader className="bg-muted">
+              <TableRow>
+                <SortableHead column="date" sort={sort} onSort={toggle}>
+                  Date
+                </SortableHead>
+                <SortableHead column="type" sort={sort} onSort={toggle}>
+                  Type
+                </SortableHead>
+                <SortableHead column="instrument" sort={sort} onSort={toggle}>
+                  Instrument
+                </SortableHead>
+                <SortableHead column="account" sort={sort} onSort={toggle}>
+                  Account
+                </SortableHead>
+                <TableHead>Description</TableHead>
+                <SortableHead
+                  column="amount"
+                  sort={sort}
+                  onSort={toggle}
+                  className="text-right"
+                >
+                  Amount
+                </SortableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {sorted.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={6}
+                    className="py-8 text-center text-muted-foreground"
+                  >
+                    No Transactions match these filters.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                sorted.map((transaction) => (
+                  <TableRow
+                    key={transaction.id}
+                    className="cursor-pointer"
+                    onClick={() => setSelected(transaction)}
+                  >
+                    <TableCell className="tabular-nums">
+                      {transaction.date}
+                    </TableCell>
+                    <TableCell>
+                      <TypeBadge transaction={transaction} />
+                    </TableCell>
+                    <TableCell>
+                      {transaction.instrument ? (
+                        <div className="flex flex-col">
+                          <span>{transaction.instrument.name}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {transaction.instrument.isin}
+                          </span>
+                        </div>
+                      ) : null}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {accountNames.get(transaction.accountId)}
+                    </TableCell>
+                    <TableCell className="max-w-80 truncate text-muted-foreground">
+                      {transaction.description}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {transaction.amount
+                        ? formatMoney(transaction.amount)
+                        : ""}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      )}
       <Sheet
         open={selected !== undefined}
         onOpenChange={(open) => !open && setSelected(undefined)}
@@ -319,5 +496,39 @@ function TransactionDetail({
         ) : null}
       </div>
     </>
+  )
+}
+
+function FilterSelect({
+  label,
+  items,
+  value,
+  onChange,
+}: {
+  label: string
+  items: { label: string; value: string }[]
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-medium">{label}</span>
+      <Select
+        items={items}
+        value={value}
+        onValueChange={(next) => next !== null && onChange(next)}
+      >
+        <SelectTrigger className="min-w-40" aria-label={label}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   )
 }

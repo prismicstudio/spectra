@@ -55,8 +55,16 @@ export const TransactionSchema = z.object({
 
 export type Transaction = z.infer<typeof TransactionSchema>
 
+/** Mirrors `spectra_core::TransactionQuery`; omitted fields do not filter. */
 export interface TransactionQuery {
   account?: number
+  /** ISO date, inclusive. */
+  from?: string
+  /** ISO date, inclusive. */
+  to?: string
+  /** Empty or omitted means every type. */
+  types?: TransactionType[]
+  isin?: string
 }
 
 export function listTransactions(query: TransactionQuery = {}) {
