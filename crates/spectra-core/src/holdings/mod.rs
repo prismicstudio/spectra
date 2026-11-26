@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use cost_basis::{CostBasisMethod, Movement, Position};
 
+use crate::market::Valuation;
 use crate::{
     AccountId, CorporateAction, Currency, Decimal, InstrumentRef, Money, Result, Spectra, Trade,
     TradeSide, Transaction, TransactionDetails, TransactionQuery, TransactionType,
@@ -66,6 +67,9 @@ pub struct Holding {
     pub quantity_warning: bool,
     /// ISINs this Holding was known by before ISIN changes, oldest first.
     pub previous_isins: Vec<String>,
+    /// Market value at the latest close of the chosen Listing, in the
+    /// trading currency; `None` while unpriced or closed.
+    pub valuation: Option<Valuation>,
 }
 
 impl Spectra {
@@ -109,6 +113,7 @@ impl Spectra {
                     b.account_id.map(|id| id.0),
                 ))
         });
+        self.value_holdings(&mut holdings)?;
         Ok(holdings)
     }
 }
@@ -166,6 +171,7 @@ impl Book {
             base: self.base.map(|l| l.cost_basis()),
             quantity_warning: self.quantity_warning,
             previous_isins: self.previous_isins,
+            valuation: None,
         }
     }
 }

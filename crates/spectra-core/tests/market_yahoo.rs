@@ -129,7 +129,8 @@ fn an_unpriceable_exchange_is_not_found_without_a_request() {
 
 #[test]
 fn maps_failures_to_provider_errors() {
-    let cases: [(u16, &str, fn(&ProviderError) -> bool); 5] = [
+    type Expect = fn(&ProviderError) -> bool;
+    let cases: [(u16, &str, Expect); 5] = [
         (404, NOT_FOUND, |e| *e == ProviderError::NotFound),
         (200, NOT_FOUND, |e| *e == ProviderError::NotFound),
         (429, RATE_LIMITED, |e| {

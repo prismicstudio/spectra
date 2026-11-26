@@ -12,11 +12,11 @@ mod chain;
 mod exchanges;
 pub mod fake;
 pub mod http;
-// mod listings;
+mod listings;
 mod openfigi;
 mod rate_limit;
-// mod refresh;
-// mod valuation;
+mod refresh;
+mod valuation;
 mod yahoo;
 
 use std::sync::Arc;
@@ -28,10 +28,10 @@ use serde::{Deserialize, Serialize};
 use crate::{Currency, Decimal};
 
 pub use http::{HttpClient, HttpRequest, HttpResponse, Method, TransportError, UreqClient};
-// pub use listings::{Listing, ListingId};
+pub use listings::{Listing, ListingId};
 pub use openfigi::OpenFigi;
-// pub use refresh::{RefreshFailure, RefreshReport, RefreshRequest};
-// pub use valuation::{PriceQuote, Valuation};
+pub use refresh::{RefreshFailure, RefreshReport, RefreshRequest};
+pub use valuation::{PriceQuote, Valuation};
 pub use yahoo::Yahoo;
 
 use chain::Chain;

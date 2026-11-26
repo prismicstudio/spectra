@@ -125,11 +125,14 @@ impl ListingResolver for FakeResolver {
     }
 }
 
+/// Currency and closes of one Listing.
+type Series = (Currency, Vec<DailyClose>);
+
 /// A price provider serving fixed closes per `(exchange, ticker)`, or a set
 /// error. Records each requested range.
 pub struct FakePrices {
     source: &'static str,
-    series: Mutex<BTreeMap<(String, String), (Currency, Vec<DailyClose>)>>,
+    series: Mutex<BTreeMap<(String, String), Series>>,
     failure: Mutex<Option<ProviderError>>,
     calls: Mutex<Vec<(ListingRef, NaiveDate, NaiveDate)>>,
 }

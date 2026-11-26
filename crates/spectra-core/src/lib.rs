@@ -47,6 +47,7 @@ pub use transactions::{
 /// The core facade: the single entry point for every domain operation.
 pub struct Spectra {
     conn: Connection,
+    providers: std::sync::Arc<market::Providers>,
 }
 
 impl Spectra {
@@ -63,6 +64,9 @@ impl Spectra {
     fn from_connection(mut conn: Connection) -> Result<Self> {
         conn.pragma_update(None, "foreign_keys", true)?;
         migrations::apply(&mut conn, migrations::CORE_NAMESPACE, migrations::CORE)?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            providers: Default::default(),
+        })
     }
 }
