@@ -84,6 +84,7 @@ pub fn run() {
             commands::review_list,
             commands::set_override,
             commands::clear_override,
+            commands::dividend_summary,
         ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {

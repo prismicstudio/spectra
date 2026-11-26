@@ -6,8 +6,8 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use spectra_core::{
-    Account, AccountId, ImportFile, ImportId, ImportReport, ImportSummary, RawRow, RawRowId,
-    Spectra, Transaction, TransactionQuery, TransactionType,
+    Account, AccountId, DividendQuery, DividendSummary, ImportFile, ImportId, ImportReport,
+    ImportSummary, RawRow, RawRowId, Spectra, Transaction, TransactionQuery, TransactionType,
 };
 use tauri::State;
 
@@ -175,4 +175,12 @@ pub fn clear_override(
     fingerprints: Vec<String>,
 ) -> CommandResult<()> {
     core.with(|s| s.clear_override(account_id, &fingerprints))
+}
+
+#[tauri::command]
+pub fn dividend_summary(
+    core: State<'_, Core>,
+    query: DividendQuery,
+) -> CommandResult<DividendSummary> {
+    core.with(|s| s.dividend_summary(&query))
 }
