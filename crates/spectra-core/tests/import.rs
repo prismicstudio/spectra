@@ -202,6 +202,7 @@ fn rows_are_deduplicated_per_account() {
     let mine = spectra
         .list_transactions(&TransactionQuery {
             account: Some(account.id),
+            ..TransactionQuery::default()
         })
         .unwrap();
     assert_eq!(mine.len(), all_transactions(&spectra).len() / 2);

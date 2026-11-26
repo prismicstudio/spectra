@@ -168,3 +168,36 @@ fn the_sample_export_has_no_unclassified_trade_rows() {
             .all(|t| !matches!(t.details, TransactionDetails::Trade(_)))
     );
 }
+
+#[test]
+fn transactions_filter_by_date_type_instrument_and_account() {
+    let (spectra, account) = workspace();
+    let other = spectra.create_account("Other").unwrap();
+    spectra
+        .commit_import(account.id, &file("Account.csv", NL_EXPORT))
+        .unwrap();
+    spectra
+        .commit_import(other.id, &file("Account.csv", NL_EXPORT))
+        .unwrap();
+
+    let query = TransactionQuery {
+        account: Some(account.id),
+        from: Some("2024-01-10".parse().unwrap()),
+        to: Some("2024-02-01".parse().unwrap()),
+        types: vec![TransactionType::Buy, TransactionType::Sell],
+        isin: Some("NL0000000016".into()),
+    };
+    let found: Vec<_> = spectra
+        .list_transactions(&query)
+        .unwrap()
+        .into_iter()
+        .map(|t| (t.account_id, t.date.to_string(), t.transaction_type))
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            (account.id, "2024-02-01".into(), TransactionType::Sell),
+            (account.id, "2024-01-10".into(), TransactionType::Buy),
+        ]
+    );
+}

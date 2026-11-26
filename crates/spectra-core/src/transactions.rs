@@ -165,9 +165,17 @@ pub struct Transaction {
 
 /// Filter for [`Spectra::list_transactions`]. Empty means everything.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct TransactionQuery {
     pub account: Option<AccountId>,
+    /// Earliest date, inclusive.
+    pub from: Option<NaiveDate>,
+    /// Latest date, inclusive.
+    pub to: Option<NaiveDate>,
+    /// Only these Transaction Types; empty means all.
+    pub types: Vec<TransactionType>,
+    /// Only Transactions of the Instrument with this ISIN.
+    pub isin: Option<String>,
 }
 
 /// A Transaction as a Broker Adapter derives it, before it is stored.
@@ -190,11 +198,26 @@ impl Spectra {
             "SELECT id, account_id, date, type, isin, instrument_name, amount, currency,
                     description, details
              FROM transactions
-             WHERE ?1 IS NULL OR account_id = ?1
+             WHERE (?1 IS NULL OR account_id = ?1)
+               AND (?2 IS NULL OR date >= ?2)
+               AND (?3 IS NULL OR date <= ?3)
+               AND (?4 IS NULL OR isin = ?4)
+               AND (?5 IS NULL OR type IN (SELECT value FROM json_each(?5)))
              ORDER BY date DESC, id DESC",
         )?;
+        let types = (!query.types.is_empty())
+            .then(|| serde_json::to_string(&query.types))
+            .transpose()
+            .map_err(corrupt)?;
+        let filter = params![
+            query.account.map(|a| a.0),
+            query.from.map(|d| d.to_string()),
+            query.to.map(|d| d.to_string()),
+            query.isin,
+            types,
+        ];
         let mut transactions = stmt
-            .query_map([query.account.map(|a| a.0)], |row| {
+            .query_map(filter, |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, i64>(1)?,

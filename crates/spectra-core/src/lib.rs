@@ -10,6 +10,7 @@ mod brokers;
 mod data;
 mod dividends;
 mod error;
+mod holdings;
 mod import;
 pub mod migrations;
 mod money;
@@ -27,6 +28,7 @@ pub use dividends::{
     DividendAmounts, DividendPeriod, DividendQuery, DividendSummary, InstrumentDividends,
 };
 pub use error::{Error, Result};
+pub use holdings::{CostBasis, Holding, HoldingQuery};
 pub use import::{
     ImportFile, ImportId, ImportReport, ImportSummary, RawRow, ReportRow, ReportTransaction,
     TypeCount,
