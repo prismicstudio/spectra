@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "spectra",
+  "productName": "Spectra",
   "version": "0.1.0",
   "identifier": "com.lorenzodejong.spectra",
   "build": {
@@ -14,7 +14,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "spectra",
+        "title": "Spectra",
         "width": 1400,
         "height": 918,
         "center": true,

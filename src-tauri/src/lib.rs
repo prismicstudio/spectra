@@ -1,12 +1,17 @@
-use tauri::webview::PageLoadEvent;
-use tauri_plugin_opener::OpenerExt;
-use tauri_plugin_log::{Target, TargetKind};
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
+mod commands;
 
+use spectra_core::Spectra;
+use tauri::Manager;
+use tauri::webview::PageLoadEvent;
+use tauri_plugin_log::{Target, TargetKind};
+use tauri_plugin_opener::OpenerExt;
+
+use commands::Core;
+
+/// File name of the database inside the app-data directory.
+const DATABASE_FILE: &str = "spectra.db";
+
+/// Opens http(s), mailto and tel links in the system browser instead of the webview.
 fn external_navigation_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::<R>::new("external-navigation")
         .on_navigation(|webview, url| {
@@ -34,6 +39,14 @@ fn external_navigation_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin
         .build()
 }
 
+fn open_core(app: &tauri::App) -> Result<Core, Box<dyn std::error::Error>> {
+    let dir = app.path().app_data_dir()?;
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(DATABASE_FILE);
+    log::info!("opening database at {}", path.display());
+    Ok(Core::new(Spectra::open(path)?))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -48,7 +61,15 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .plugin(external_navigation_plugin())
-        .invoke_handler(tauri::generate_handler![greet])
+        .setup(|app| {
+            app.manage(open_core(app)?);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::list_accounts,
+            commands::create_account,
+            commands::rename_account,
+        ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {
                 log::info!("main webview finished loading");
