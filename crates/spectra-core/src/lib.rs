@@ -8,6 +8,7 @@ mod accounts;
 pub mod adapter;
 mod brokers;
 mod data;
+mod dividends;
 mod error;
 mod import;
 pub mod migrations;
@@ -21,6 +22,9 @@ use rusqlite::Connection;
 
 pub use accounts::{Account, AccountId};
 pub use chrono::NaiveDate;
+pub use dividends::{
+    DividendAmounts, DividendPeriod, DividendQuery, DividendSummary, InstrumentDividends,
+};
 pub use error::{Error, Result};
 pub use import::{
     ImportFile, ImportId, ImportReport, ImportSummary, RawRow, ReportRow, ReportTransaction,

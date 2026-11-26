@@ -225,3 +225,145 @@ fn an_fx_conversion_records_what_was_sold_and_bought() {
         "two currencies, no single net amount"
     );
 }
+
+fn amounts(gross: &str, tax: &str, net: &str, currency: &str) -> (Money, Money, Money) {
+    (
+        money(gross, currency),
+        money(tax, currency),
+        money(net, currency),
+    )
+}
+
+fn flat(list: &[spectra_core::DividendAmounts]) -> Vec<(Money, Money, Money)> {
+    list.iter()
+        .map(|a| (a.gross, a.withholding_tax, a.net))
+        .collect()
+}
+
+fn summary_of_sample() -> spectra_core::DividendSummary {
+    let (spectra, account) = workspace();
+    spectra
+        .commit_import(account.id, &file("Account.csv", DIVIDENDS_EXPORT))
+        .unwrap();
+    spectra
+        .dividend_summary(&spectra_core::DividendQuery {
+            account: None,
+            today: "2026-11-26".parse().unwrap(),
+        })
+        .unwrap()
+}
+
+#[test]
+fn dividend_totals_for_this_year_last_year_and_all_time_per_currency() {
+    let summary = summary_of_sample();
+
+    assert_eq!(
+        flat(&summary.this_year),
+        vec![
+            amounts("3.00", "0.45", "2.55", "EUR"),
+            amounts("12.00", "1.50", "10.50", "USD"),
+        ]
+    );
+    assert_eq!(
+        flat(&summary.last_year),
+        vec![amounts("3.00", "0.30", "2.70", "EUR")]
+    );
+    assert_eq!(
+        flat(&summary.all_time),
+        vec![
+            amounts("6.00", "0.75", "5.25", "EUR"),
+            amounts("16.00", "2.10", "13.90", "USD"),
+        ]
+    );
+    assert_eq!(
+        summary.all_time[1].settled,
+        vec![money("9.63", "EUR")],
+        "only the 2026 USD Dividends were settled"
+    );
+}
+
+#[test]
+fn dividends_per_month_and_per_year() {
+    let summary = summary_of_sample();
+
+    let months: Vec<_> = summary
+        .by_month
+        .iter()
+        .map(|p| (p.period.as_str(), flat(&p.amounts)))
+        .collect();
+    assert_eq!(
+        months,
+        vec![
+            ("2024-12", vec![amounts("4.00", "0.60", "3.40", "USD")]),
+            ("2025-03", vec![amounts("3.00", "0.30", "2.70", "EUR")]),
+            ("2026-02", vec![amounts("3.00", "0.45", "2.55", "EUR")]),
+            ("2026-03", vec![amounts("12.00", "1.50", "10.50", "USD")]),
+        ]
+    );
+    let years: Vec<_> = summary
+        .by_year
+        .iter()
+        .map(|p| (p.period.as_str(), p.amounts.len()))
+        .collect();
+    assert_eq!(years, vec![("2024", 1), ("2025", 1), ("2026", 2)]);
+}
+
+#[test]
+fn dividends_per_instrument() {
+    let summary = summary_of_sample();
+
+    let instruments: Vec<_> = summary
+        .by_instrument
+        .iter()
+        .map(|i| {
+            (
+                i.instrument.isin.as_str(),
+                i.dividends,
+                i.last_paid.to_string(),
+                flat(&i.amounts),
+            )
+        })
+        .collect();
+    assert_eq!(
+        instruments,
+        vec![
+            (
+                "NL0000000016",
+                3,
+                "2026-02-26".to_string(),
+                vec![amounts("6.00", "0.75", "5.25", "EUR")]
+            ),
+            (
+                "US0000000028",
+                2,
+                "2026-03-14".to_string(),
+                vec![amounts("14.00", "2.10", "11.90", "USD")]
+            ),
+            (
+                "US0000000069",
+                1,
+                "2026-03-17".to_string(),
+                vec![amounts("2.00", "0", "2.00", "USD")]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_dividend_summary_can_be_limited_to_one_account() {
+    let (spectra, account) = workspace();
+    let other = spectra.create_account("Other").unwrap();
+    spectra
+        .commit_import(account.id, &file("Account.csv", DIVIDENDS_EXPORT))
+        .unwrap();
+
+    let summary = spectra
+        .dividend_summary(&spectra_core::DividendQuery {
+            account: Some(other.id),
+            today: "2026-11-26".parse().unwrap(),
+        })
+        .unwrap();
+
+    assert!(summary.all_time.is_empty());
+    assert!(summary.by_month.is_empty());
+}

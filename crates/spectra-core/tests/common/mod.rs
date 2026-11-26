@@ -4,6 +4,10 @@
 use spectra_core::{Account, ImportFile, Spectra};
 
 pub const NL_EXPORT: &[u8] = include_bytes!("../fixtures/degiro/account-nl.csv");
+/// Synthetic dividends over 2024–2026: EUR with tax, USD with USD tax, one
+/// automatic FX pair settling two of three open USD Dividends, one that
+/// settles none.
+pub const DIVIDENDS_EXPORT: &[u8] = include_bytes!("../fixtures/degiro/dividends-nl.csv");
 pub const EN_EXPORT: &[u8] = include_bytes!("../fixtures/degiro/account-en.csv");
 
 pub const NL_HEADER: &str =
