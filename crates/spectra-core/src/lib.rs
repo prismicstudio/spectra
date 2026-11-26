@@ -31,7 +31,8 @@ pub use accounts::{Account, AccountId};
 pub use chrono::NaiveDate;
 pub use corporate_actions::{CorporateAction, CorporateActionLeg};
 pub use dividends::{
-    DividendAmounts, DividendPeriod, DividendQuery, DividendSummary, InstrumentDividends,
+    BaseDividendAmounts, DividendAmounts, DividendPeriod, DividendQuery, DividendSummary,
+    InstrumentDividends,
 };
 pub use error::{Error, Result};
 pub use holding_detail::{HoldingDetail, HoldingDetailQuery, HoldingDividend, YieldOnCost};

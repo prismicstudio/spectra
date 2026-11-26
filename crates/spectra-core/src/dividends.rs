@@ -1,12 +1,15 @@
 //! Dividend reporting: totals per period and per Instrument, read from the
 //! derived Dividend Transactions. Amounts stay in the currency the Dividend
-//! was paid in (one entry per currency); Base Currency valuation comes later.
+//! was paid in (one entry per currency), and are also summed in the Base
+//! Currency, each Dividend converted at the reference rate of its date.
 
 use std::collections::BTreeMap;
 
 use chrono::{Datelike, NaiveDate};
+use rust_decimal::RoundingStrategy;
 use serde::{Deserialize, Serialize};
 
+use crate::holdings::ToBase;
 use crate::transactions::parse_iso_date;
 use crate::{
     AccountId, Currency, Decimal, Dividend, Error, InstrumentRef, Money, Result, Spectra,
@@ -34,12 +37,24 @@ pub struct DividendAmounts {
     pub settled: Vec<Money>,
 }
 
+/// Gross Dividend, Withholding Tax and Net Dividend in the Base Currency
+/// (cents).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseDividendAmounts {
+    pub gross: Money,
+    pub withholding_tax: Money,
+    pub net: Money,
+}
+
 /// Dividends in one month (`2024-03`) or year (`2024`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DividendPeriod {
     pub period: String,
     pub amounts: Vec<DividendAmounts>,
+    /// `None` while a Dividend's rate is missing.
+    pub base: Option<BaseDividendAmounts>,
 }
 
 /// All Dividends of one Instrument.
@@ -51,16 +66,22 @@ pub struct InstrumentDividends {
     pub dividends: usize,
     pub last_paid: NaiveDate,
     pub amounts: Vec<DividendAmounts>,
+    pub base: Option<BaseDividendAmounts>,
 }
 
 /// Every list of amounts holds one entry per original currency, by code;
-/// periods are oldest first, Instruments by name.
+/// periods are oldest first, Instruments by name. Each `*_base` total is in
+/// the Base Currency, `None` while a Dividend in it has no rate yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DividendSummary {
+    pub base_currency: Currency,
     pub this_year: Vec<DividendAmounts>,
+    pub this_year_base: Option<BaseDividendAmounts>,
     pub last_year: Vec<DividendAmounts>,
+    pub last_year_base: Option<BaseDividendAmounts>,
     pub all_time: Vec<DividendAmounts>,
+    pub all_time_base: Option<BaseDividendAmounts>,
     pub by_month: Vec<DividendPeriod>,
     pub by_year: Vec<DividendPeriod>,
     pub by_instrument: Vec<InstrumentDividends>,
@@ -70,11 +91,24 @@ impl Spectra {
     /// Dividend totals for this year, last year and all time, and per month,
     /// year and Instrument.
     pub fn dividend_summary(&self, query: &DividendQuery) -> Result<DividendSummary> {
-        let dividends = self.dividends(query.account)?;
-        let year = query.today.year();
-        let totals = |keep: &dyn Fn(&PaidDividend) -> bool| {
-            Totals::of(dividends.iter().filter(|d| keep(d))).amounts()
+        let rates = self.fx_rates()?;
+        let to_base = ToBase {
+            currency: self.base_currency()?,
+            rates: &rates,
         };
+        let base = to_base.currency;
+        let mut dividends = self.dividends(query.account)?;
+        for d in &mut dividends {
+            d.base = dividend_in_base(&d.details, d.date, &to_base);
+        }
+        let year = query.today.year();
+        let totals =
+            |keep: &dyn Fn(&PaidDividend) -> bool| Totals::of(dividends.iter().filter(|d| keep(d)));
+        let (this_year, last_year, all_time) = (
+            totals(&|d| d.date.year() == year),
+            totals(&|d| d.date.year() == year - 1),
+            totals(&|_| true),
+        );
         let mut months: BTreeMap<String, Totals> = BTreeMap::new();
         let mut years: BTreeMap<String, Totals> = BTreeMap::new();
         let mut instruments: BTreeMap<(String, String), (NaiveDate, usize, Totals)> =
@@ -83,18 +117,18 @@ impl Spectra {
             months
                 .entry(dividend.date.format("%Y-%m").to_string())
                 .or_default()
-                .add(&dividend.details);
+                .add(&dividend.details, dividend.base.as_ref());
             years
                 .entry(dividend.date.year().to_string())
                 .or_default()
-                .add(&dividend.details);
+                .add(&dividend.details, dividend.base.as_ref());
             if let Some(instrument) = &dividend.instrument {
                 let entry = instruments
                     .entry((instrument.name.clone(), instrument.isin.clone()))
                     .or_insert((dividend.date, 0, Totals::default()));
                 entry.0 = entry.0.max(dividend.date);
                 entry.1 += 1;
-                entry.2.add(&dividend.details);
+                entry.2.add(&dividend.details, dividend.base.as_ref());
             }
         }
         let periods = |map: BTreeMap<String, Totals>| {
@@ -102,13 +136,18 @@ impl Spectra {
                 .map(|(period, totals)| DividendPeriod {
                     period,
                     amounts: totals.amounts(),
+                    base: totals.base_amounts(base),
                 })
                 .collect()
         };
         Ok(DividendSummary {
-            this_year: totals(&|d| d.date.year() == year),
-            last_year: totals(&|d| d.date.year() == year - 1),
-            all_time: totals(&|_| true),
+            base_currency: base,
+            this_year: this_year.amounts(),
+            this_year_base: this_year.base_amounts(base),
+            last_year: last_year.amounts(),
+            last_year_base: last_year.base_amounts(base),
+            all_time: all_time.amounts(),
+            all_time_base: all_time.base_amounts(base),
             by_month: periods(months),
             by_year: periods(years),
             by_instrument: instruments
@@ -119,6 +158,7 @@ impl Spectra {
                         dividends,
                         last_paid,
                         amounts: totals.amounts(),
+                        base: totals.base_amounts(base),
                     },
                 )
                 .collect(),
@@ -159,6 +199,7 @@ impl Spectra {
                     name: name.unwrap_or_default(),
                 }),
                 details,
+                base: None,
             })
         })
         .collect()
@@ -169,11 +210,32 @@ struct PaidDividend {
     date: NaiveDate,
     instrument: Option<InstrumentRef>,
     details: Dividend,
+    base: Option<BaseDividendAmounts>,
 }
 
-/// Running sums per original currency.
+/// A Dividend in the Base Currency at the reference rate of `date`,
+/// unrounded; `None` without a rate. The one place Dividends are converted.
+pub(crate) fn dividend_in_base(
+    dividend: &Dividend,
+    date: NaiveDate,
+    to_base: &ToBase<'_>,
+) -> Option<BaseDividendAmounts> {
+    Some(BaseDividendAmounts {
+        gross: to_base.convert(dividend.gross, date)?,
+        withholding_tax: to_base.convert(dividend.withholding_tax, date)?,
+        net: to_base.convert(dividend.net, date)?,
+    })
+}
+
+/// Running sums per original currency and in the Base Currency.
 #[derive(Default)]
-pub(crate) struct Totals(BTreeMap<Currency, Sums>);
+pub(crate) struct Totals {
+    by_currency: BTreeMap<Currency, Sums>,
+    /// Gross, Withholding Tax, Net.
+    base: [Decimal; 3],
+    /// A Dividend without a Base Currency amount was added.
+    base_missing: bool,
+}
 
 #[derive(Default)]
 struct Sums {
@@ -187,13 +249,21 @@ impl Totals {
     fn of<'a>(dividends: impl Iterator<Item = &'a PaidDividend>) -> Self {
         let mut totals = Self::default();
         for dividend in dividends {
-            totals.add(&dividend.details);
+            totals.add(&dividend.details, dividend.base.as_ref());
         }
         totals
     }
 
-    pub(crate) fn add(&mut self, dividend: &Dividend) {
-        let sums = self.0.entry(dividend.gross.currency).or_default();
+    pub(crate) fn add(&mut self, dividend: &Dividend, base: Option<&BaseDividendAmounts>) {
+        match base {
+            Some(b) => {
+                self.base[0] += b.gross.amount;
+                self.base[1] += b.withholding_tax.amount;
+                self.base[2] += b.net.amount;
+            }
+            None => self.base_missing = true,
+        }
+        let sums = self.by_currency.entry(dividend.gross.currency).or_default();
         sums.gross += dividend.gross.amount;
         sums.withholding_tax += dividend.withholding_tax.amount;
         sums.net += dividend.net.amount;
@@ -203,7 +273,7 @@ impl Totals {
     }
 
     pub(crate) fn amounts(&self) -> Vec<DividendAmounts> {
-        self.0
+        self.by_currency
             .iter()
             .map(|(&currency, sums)| DividendAmounts {
                 gross: Money::new(sums.gross, currency),
@@ -216,5 +286,25 @@ impl Totals {
                     .collect(),
             })
             .collect()
+    }
+
+    /// The Base Currency sums (cents); `None` if a Dividend had no rate.
+    pub(crate) fn base_amounts(&self, base: Currency) -> Option<BaseDividendAmounts> {
+        if self.base_missing {
+            return None;
+        }
+        let money = |amount: Decimal| {
+            Money::new(
+                amount
+                    .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
+                    .normalize(),
+                base,
+            )
+        };
+        Some(BaseDividendAmounts {
+            gross: money(self.base[0]),
+            withholding_tax: money(self.base[1]),
+            net: money(self.base[2]),
+        })
     }
 }

@@ -6,10 +6,11 @@ use chrono::{Months, NaiveDate};
 use rust_decimal::RoundingStrategy;
 use serde::{Deserialize, Serialize};
 
-use crate::dividends::Totals;
+use crate::dividends::{Totals, dividend_in_base};
+use crate::holdings::ToBase;
 use crate::market::Listing;
 use crate::{
-    AccountId, Currency, Decimal, Dividend, DividendAmounts, Error, Holding, HoldingQuery, Money,
+    AccountId, BaseDividendAmounts, Decimal, DividendAmounts, Error, Holding, HoldingQuery, Money,
     Result, Spectra, Transaction, TransactionDetails, TransactionQuery,
 };
 
@@ -48,6 +49,9 @@ pub struct HoldingDividend {
     pub net: Money,
     /// What the net Dividend became after automatic conversion.
     pub settled: Option<Money>,
+    /// In the Base Currency at the reference rate of `date` (unrounded);
+    /// `None` without a rate.
+    pub base: Option<BaseDividendAmounts>,
 }
 
 /// View model of the Holding detail page.
@@ -62,6 +66,8 @@ pub struct HoldingDetail {
     pub dividends: Vec<HoldingDividend>,
     /// All Dividends summed, one entry per original currency.
     pub dividend_totals: Vec<DividendAmounts>,
+    /// All Dividends in the Base Currency; `None` while a rate is missing.
+    pub dividend_totals_base: Option<BaseDividendAmounts>,
     /// `None` when closed, without a single Base Currency cost, or when a
     /// Dividend in the window has no Base Currency amount yet.
     pub yield_on_cost: Option<YieldOnCost>,
@@ -112,14 +118,20 @@ impl Spectra {
 
         let sector = self.sector_of(&isins)?;
         let listings = self.listings(&holding.instrument.isin)?;
-        let yield_on_cost = yield_on_cost(&holding, &transactions, query.today);
+        let rates = self.fx_rates()?;
+        let to_base = ToBase {
+            currency: self.base_currency()?,
+            rates: &rates,
+        };
         let mut totals = Totals::default();
         let dividends: Vec<HoldingDividend> = transactions
             .iter()
             .filter_map(|t| match &t.details {
                 TransactionDetails::Dividend(d) => {
-                    totals.add(d);
+                    let base = dividend_in_base(d, t.date, &to_base);
+                    totals.add(d, base.as_ref());
                     Some(HoldingDividend {
+                        base,
                         account_id: t.account_id,
                         date: t.date,
                         gross: d.gross,
@@ -132,11 +144,13 @@ impl Spectra {
             })
             .collect();
 
+        let yield_on_cost = yield_on_cost(&holding, &dividends, query.today);
         Ok(HoldingDetail {
             holding,
             transactions,
             dividends,
             dividend_totals: totals.amounts(),
+            dividend_totals_base: totals.base_amounts(to_base.currency),
             yield_on_cost,
             listings,
             sector,
@@ -150,11 +164,11 @@ fn round(amount: Decimal, dp: u32) -> Decimal {
         .normalize()
 }
 
-/// Dividends with a value date in (today − 12 months, today], over the
-/// Holding's Base Currency cost value.
+/// Gross Dividends with a value date in (today − 12 months, today], in the
+/// Base Currency, over the Holding's Base Currency cost value.
 fn yield_on_cost(
     holding: &Holding,
-    transactions: &[Transaction],
+    dividends: &[HoldingDividend],
     today: NaiveDate,
 ) -> Option<YieldOnCost> {
     if holding.closed {
@@ -166,31 +180,18 @@ fn yield_on_cost(
     }
     let start = today.checked_sub_months(Months::new(12))?;
     let mut gross = Decimal::ZERO;
-    for t in transactions {
-        if let TransactionDetails::Dividend(dividend) = &t.details
-            && t.date > start
-            && t.date <= today
-        {
-            gross += gross_in_base(dividend, cost.currency)?;
+    for d in dividends
+        .iter()
+        .filter(|d| d.date > start && d.date <= today)
+    {
+        let base = d.base.as_ref()?.gross;
+        if base.currency != cost.currency {
+            return None;
         }
+        gross += base.amount;
     }
     Some(YieldOnCost {
         trailing_gross: Money::new(round(gross, 2), cost.currency),
         percent: round(gross / cost.amount * Decimal::ONE_HUNDRED, 2),
     })
-}
-
-/// A Dividend's gross amount in the Base Currency: as paid, or converted at
-/// the rate its automatic FX settlement used (settled ÷ net). `None` until
-/// it is settled. The one place Base Currency conversion of a Dividend
-/// happens (#9 swaps in stored FX rates here).
-fn gross_in_base(dividend: &Dividend, base: Currency) -> Option<Decimal> {
-    if dividend.gross.currency == base {
-        return Some(dividend.gross.amount);
-    }
-    let settled = dividend.settled.filter(|s| s.currency == base)?;
-    if dividend.net.amount.is_zero() {
-        return None;
-    }
-    Some(dividend.gross.amount * settled.amount / dividend.net.amount)
 }

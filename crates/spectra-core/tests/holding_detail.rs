@@ -6,7 +6,7 @@ mod common;
 use std::sync::Arc;
 
 use common::*;
-use spectra_core::market::fake::{FakePrices, FakeResolver};
+use spectra_core::market::fake::{FakeFx, FakePrices, FakeResolver};
 use spectra_core::market::{AssetType, ListingCandidate, Providers, RefreshRequest};
 use spectra_core::{
     AccountId, Currency, Decimal, HoldingDetail, HoldingDetailQuery, Money, NaiveDate, Spectra,
@@ -184,8 +184,13 @@ fn yield_on_cost_is_trailing_twelve_months_gross_dividends_over_cost() {
 }
 
 #[test]
-fn a_foreign_dividend_counts_in_the_base_currency_it_was_converted_at() {
-    let (spectra, account) = workspace();
+fn a_foreign_dividend_counts_at_the_reference_rate_of_its_date_in_the_base_currency() {
+    let fx = Arc::new(FakeFx::new("FakeECB"));
+    fx.rate("USD", date("2026-01-01"), "1.25");
+    let spectra = Spectra::open_in_memory()
+        .unwrap()
+        .with_providers(Providers::none().with_fx(fx));
+    let account = spectra.create_account("DEGIRO").unwrap();
     import(
         &spectra,
         account.id,
@@ -202,17 +207,33 @@ fn a_foreign_dividend_counts_in_the_base_currency_it_was_converted_at() {
             dividend_fx("16-03-2026", "8,50", "7,80"),
         ],
     );
+    refresh(&spectra, "2026-11-26");
 
-    // Gross 10 USD at the settlement rate 7.80 / 8.50 = 9.18 EUR, over a
-    // Base Currency cost of 922.00 (920 + 2 fee): 1.00%.
+    // Gross 10 USD at the ECB rate 1.25 = 8.00 EUR (not the broker's
+    // settlement rate), over a Base Currency cost of 922.00 (920 + 2 fee).
     let d = detail(&spectra, None, GLOBEX, "2026-11-26");
     let yoc = d.yield_on_cost.expect("yield on cost");
-    assert_eq!(yoc.trailing_gross, money("9.18", "EUR"));
-    assert_eq!(yoc.percent, dec("1"));
+    assert_eq!(yoc.trailing_gross, money("8", "EUR"));
+    assert_eq!(yoc.percent, dec("0.87"));
+    assert_eq!(
+        d.dividends[0].base.as_ref().unwrap().net,
+        money("6.8", "EUR")
+    );
+    assert_eq!(d.dividend_totals_base.unwrap().gross, money("8", "EUR"));
+
+    // In US dollars: 10 USD over 922 EUR × 1.25 = 1152.50 USD.
+    spectra
+        .set_base_currency(Currency::new("USD").unwrap())
+        .unwrap();
+    let d = detail(&spectra, None, GLOBEX, "2026-11-26");
+    let yoc = d.yield_on_cost.expect("yield on cost");
+    assert_eq!(yoc.trailing_gross, money("10", "USD"));
+    assert_eq!(yoc.percent, dec("0.87"));
+    assert_eq!(d.dividend_totals_base.unwrap().gross, money("10", "USD"));
 }
 
 #[test]
-fn an_unconverted_foreign_dividend_leaves_yield_on_cost_unknown() {
+fn a_foreign_dividend_without_a_reference_rate_leaves_yield_on_cost_unknown() {
     let (spectra, account) = workspace();
     import(
         &spectra,

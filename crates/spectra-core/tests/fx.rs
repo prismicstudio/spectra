@@ -11,7 +11,10 @@ use spectra_core::market::{
     AssetType, ListingCandidate, ProviderError, Providers, RefreshFailure, RefreshReport,
     RefreshRequest,
 };
-use spectra_core::{AccountId, Currency, Holding, HoldingQuery, Money, NaiveDate, Spectra};
+use spectra_core::{
+    AccountId, BaseDividendAmounts, Currency, DividendQuery, DividendSummary, Holding,
+    HoldingQuery, Money, NaiveDate, Spectra,
+};
 
 const ACME: &str = "NL0000000016";
 const GLOBEX: &str = "US0000000028";
@@ -380,4 +383,93 @@ fn a_base_currency_without_cached_rates_is_fetched_on_the_next_refresh() {
         holding(&w.spectra, ACME).base.unwrap().cost_value,
         money("364.8", "GBP")
     );
+}
+
+/// A Dividend with Dividendbelasting, both in `currency` (DEGIRO NL rows).
+fn dividend(date: &str, product: &str, currency: &str, gross: &str, tax: &str) -> Vec<String> {
+    vec![
+        format!(
+            "{date},07:00,{date},{product},Dividendbelasting,,{currency},\"-{tax}\",{currency},\"0,00\","
+        ),
+        format!(
+            "{date},07:00,{date},{product},Dividend,,{currency},\"{gross}\",{currency},\"0,00\","
+        ),
+    ]
+}
+
+fn summary(spectra: &Spectra) -> DividendSummary {
+    spectra
+        .dividend_summary(&DividendQuery {
+            account: None,
+            today: date("2026-11-26"),
+        })
+        .unwrap()
+}
+
+fn base(gross: &str, tax: &str, net: &str, currency: &str) -> Option<BaseDividendAmounts> {
+    Some(BaseDividendAmounts {
+        gross: money(gross, currency),
+        withholding_tax: money(tax, currency),
+        net: money(net, currency),
+    })
+}
+
+#[test]
+fn dividend_totals_are_shown_in_the_base_currency() {
+    let w = world();
+    let account = w.spectra.list_accounts().unwrap()[0].id;
+    import(
+        &w.spectra,
+        account,
+        &[
+            dividend(
+                "20-11-2026",
+                &format!("GLOBEX CORP,{GLOBEX}"),
+                "USD",
+                "10,00",
+                "1,50",
+            ),
+            dividend(
+                "21-11-2026",
+                &format!("ACME HOLDING NV,{ACME}"),
+                "EUR",
+                "5,00",
+                "0,75",
+            ),
+        ],
+    );
+
+    // Without a USD rate only the euro Dividend has a Base Currency value.
+    let s = summary(&w.spectra);
+    assert_eq!(s.base_currency, ccy("EUR"));
+    assert_eq!(s.all_time_base, None);
+    let acme = s
+        .by_instrument
+        .iter()
+        .find(|i| i.instrument.isin == ACME)
+        .unwrap();
+    assert_eq!(acme.base, base("5", "0.75", "4.25", "EUR"));
+
+    w.fx.rate("USD", date("2026-11-02"), "1.25");
+    refresh(&w.spectra, "2026-11-26", false);
+    // 10 / 1.50 / 8.50 USD at 1.25 = 8 / 1.20 / 6.80 EUR.
+    let s = summary(&w.spectra);
+    assert_eq!(s.all_time_base, base("13", "1.95", "11.05", "EUR"));
+    assert_eq!(s.this_year_base, s.all_time_base);
+    assert_eq!(s.last_year_base, base("0", "0", "0", "EUR"));
+    assert_eq!(s.by_month[0].period, "2026-11");
+    assert_eq!(s.by_month[0].base, s.all_time_base);
+    assert_eq!(s.by_year[0].base, s.all_time_base);
+    let globex = s
+        .by_instrument
+        .iter()
+        .find(|i| i.instrument.isin == GLOBEX)
+        .unwrap();
+    assert_eq!(globex.base, base("8", "1.2", "6.8", "EUR"));
+
+    // In US dollars: 10 + 5 × 1.25.
+    w.spectra.set_base_currency(ccy("USD")).unwrap();
+    let s = summary(&w.spectra);
+    assert_eq!(s.base_currency, ccy("USD"));
+    assert_eq!(s.all_time_base, base("16.25", "2.44", "13.81", "USD"));
 }
