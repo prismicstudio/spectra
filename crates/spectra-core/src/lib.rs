@@ -7,6 +7,7 @@
 mod accounts;
 pub mod adapter;
 mod brokers;
+mod data;
 mod error;
 mod import;
 pub mod migrations;

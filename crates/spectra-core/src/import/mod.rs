@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use chrono::NaiveDate;
-use rusqlite::params;
-use serde::Serialize;
+use rusqlite::{Transaction as SqlTransaction, params};
+use serde::{Deserialize, Serialize};
 
 use crate::adapter::{self, AdapterRow, BrokerAdapter, Detection, ParsedRow};
 use crate::transactions;
@@ -51,7 +51,7 @@ impl ImportFile {
 }
 
 /// Identifier of an Import.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ImportId(pub i64);
 
@@ -301,39 +301,17 @@ impl Spectra {
             .map(|f| by_fingerprint.get(f.as_str()).copied())
             .collect();
 
-        // Group the Account's rows (stored, then new) by adapter and derive each group.
-        let mut groups: BTreeMap<&str, Vec<(RowKey, &[String])>> = BTreeMap::new();
-        for row in &stored {
-            groups
-                .entry(row.adapter.as_str())
-                .or_default()
-                .push((RowKey::Stored(row.id), &row.cells));
-        }
+        // The Account's rows: stored, then new.
+        let mut rows: Vec<(RowKey, &str, &[String])> = stored
+            .iter()
+            .map(|row| (RowKey::Stored(row.id), row.adapter.as_str(), &row.cells[..]))
+            .collect();
         for (i, row) in parsed.rows.iter().enumerate() {
             if duplicate_of[i].is_none() {
-                groups
-                    .entry(adapter.id())
-                    .or_default()
-                    .push((RowKey::New(i), &row.cells));
+                rows.push((RowKey::New(i), adapter.id(), &row.cells));
             }
         }
-        let mut derived = Vec::new();
-        for (id, rows) in groups {
-            let group_adapter = adapter::by_id(id)
-                .ok_or_else(|| Error::Invalid(format!("no Broker Adapter \"{id}\"")))?;
-            let adapter_rows: Vec<_> = rows
-                .iter()
-                .map(|(_, cells)| AdapterRow {
-                    cells,
-                    override_type: None,
-                })
-                .collect();
-            for transaction in group_adapter.derive(&adapter_rows)? {
-                let keys = transaction.rows.iter().map(|&i| rows[i].0).collect();
-                derived.push((transaction, keys));
-            }
-        }
-        derived.sort_by_key(|(t, _)| t.date);
+        let derived = derive(&rows)?;
 
         Ok(Plan {
             adapter,
@@ -344,6 +322,34 @@ impl Spectra {
             duplicate_of,
             derived,
         })
+    }
+
+    /// Re-derives every Transaction of `account` from its stored Raw Rows,
+    /// e.g. after some of them were deleted. Runs inside the caller's transaction.
+    pub(crate) fn rederive_account(
+        &self,
+        tx: &SqlTransaction<'_>,
+        account: AccountId,
+    ) -> Result<()> {
+        let stored = self.stored_rows(account)?;
+        let rows: Vec<_> = stored
+            .iter()
+            .map(|row| (RowKey::Stored(row.id), row.adapter.as_str(), &row.cells[..]))
+            .collect();
+        let resolved: Vec<_> = derive(&rows)?
+            .into_iter()
+            .map(|(transaction, keys)| {
+                let ids = keys
+                    .into_iter()
+                    .map(|key| match key {
+                        RowKey::Stored(id) => id,
+                        RowKey::New(_) => unreachable!("only stored rows were derived"),
+                    })
+                    .collect();
+                (transaction, ids)
+            })
+            .collect();
+        transactions::replace_transactions(tx, account, &resolved)
     }
 
     fn stored_rows(&self, account: AccountId) -> Result<Vec<StoredRow>> {
@@ -371,6 +377,33 @@ impl Spectra {
         })
         .collect()
     }
+}
+
+/// Derives Transactions from an Account's rows, grouped by the adapter that
+/// parsed them, ordered by date.
+fn derive(rows: &[(RowKey, &str, &[String])]) -> Result<Vec<(DerivedTransaction, Vec<RowKey>)>> {
+    let mut groups: BTreeMap<&str, Vec<(RowKey, &[String])>> = BTreeMap::new();
+    for &(key, adapter, cells) in rows {
+        groups.entry(adapter).or_default().push((key, cells));
+    }
+    let mut derived = Vec::new();
+    for (id, rows) in groups {
+        let group_adapter = adapter::by_id(id)
+            .ok_or_else(|| Error::Invalid(format!("no Broker Adapter \"{id}\"")))?;
+        let adapter_rows: Vec<_> = rows
+            .iter()
+            .map(|(_, cells)| AdapterRow {
+                cells,
+                override_type: None,
+            })
+            .collect();
+        for transaction in group_adapter.derive(&adapter_rows)? {
+            let keys = transaction.rows.iter().map(|&i| rows[i].0).collect();
+            derived.push((transaction, keys));
+        }
+    }
+    derived.sort_by_key(|(t, _)| t.date);
+    Ok(derived)
 }
 
 fn parse_cells(json: &str) -> Result<Vec<String>> {
