@@ -74,6 +74,12 @@ pub fn run() {
             commands::commit_import,
             commands::list_imports,
             commands::list_transactions,
+            commands::database_path,
+            commands::backup_database,
+            commands::restore_database,
+            commands::delete_all_data,
+            commands::delete_import,
+            commands::delete_account,
         ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {

@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use spectra_core::{
-    Account, AccountId, ImportFile, ImportReport, ImportSummary, Spectra, Transaction,
+    Account, AccountId, ImportFile, ImportId, ImportReport, ImportSummary, Spectra, Transaction,
     TransactionQuery,
 };
 use tauri::State;
@@ -21,11 +21,18 @@ impl Core {
     }
 
     fn with<T>(&self, f: impl FnOnce(&Spectra) -> spectra_core::Result<T>) -> CommandResult<T> {
-        let spectra = self
+        self.with_mut(|s| f(s))
+    }
+
+    fn with_mut<T>(
+        &self,
+        f: impl FnOnce(&mut Spectra) -> spectra_core::Result<T>,
+    ) -> CommandResult<T> {
+        let mut spectra = self
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        f(&spectra).map_err(CommandError::from)
+        f(&mut spectra).map_err(CommandError::from)
     }
 }
 
@@ -106,4 +113,34 @@ pub fn list_transactions(
     query: TransactionQuery,
 ) -> CommandResult<Vec<Transaction>> {
     core.with(|s| s.list_transactions(&query))
+}
+
+#[tauri::command]
+pub fn database_path(core: State<'_, Core>) -> CommandResult<Option<PathBuf>> {
+    core.with(|s| Ok(s.database_path()))
+}
+
+#[tauri::command]
+pub fn backup_database(core: State<'_, Core>, path: PathBuf) -> CommandResult<()> {
+    core.with(|s| s.backup_to(&path))
+}
+
+#[tauri::command]
+pub fn restore_database(core: State<'_, Core>, path: PathBuf) -> CommandResult<()> {
+    core.with_mut(|s| s.restore_from(&path))
+}
+
+#[tauri::command]
+pub fn delete_all_data(core: State<'_, Core>) -> CommandResult<()> {
+    core.with(|s| s.delete_all_data())
+}
+
+#[tauri::command]
+pub fn delete_import(core: State<'_, Core>, id: ImportId) -> CommandResult<()> {
+    core.with(|s| s.delete_import(id))
+}
+
+#[tauri::command]
+pub fn delete_account(core: State<'_, Core>, id: AccountId) -> CommandResult<()> {
+    core.with(|s| s.delete_account(id))
 }

@@ -20,3 +20,8 @@ export function createAccount(name: string) {
 export function renameAccount(id: Account["id"], name: string) {
   return command("rename_account", AccountSchema, { id, name })
 }
+
+/** Deletes the Account with its Imports and Transactions. */
+export function deleteAccount(id: Account["id"]) {
+  return command("delete_account", z.null(), { id })
+}

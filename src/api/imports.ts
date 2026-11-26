@@ -55,3 +55,8 @@ export function commitImport(accountId: Account["id"], path: string) {
 export function listImports() {
   return command("list_imports", z.array(ImportSummarySchema))
 }
+
+/** Deletes the Import with its Raw Rows; its Account is re-derived. */
+export function deleteImport(id: ImportSummary["id"]) {
+  return command("delete_import", z.null(), { id })
+}

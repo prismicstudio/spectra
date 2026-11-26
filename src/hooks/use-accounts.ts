@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 
 import {
   createAccount,
+  deleteAccount,
   listAccounts,
   renameAccount,
   type Account,
@@ -41,6 +42,10 @@ export function useAccounts() {
     },
     rename: async (id: Account["id"], name: string) => {
       await renameAccount(id, name)
+      await reload()
+    },
+    remove: async (id: Account["id"]) => {
+      await deleteAccount(id)
       await reload()
     },
   }
