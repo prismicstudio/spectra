@@ -43,7 +43,7 @@ pub use listings::{Listing, ListingId};
 pub use openfigi::OpenFigi;
 pub use refresh::{RefreshFailure, RefreshReport, RefreshRequest};
 pub use settings::{MarketSettings, PriceProviderOrder};
-pub use valuation::{PriceQuote, Valuation};
+pub use valuation::{BaseValuation, PriceQuote, Valuation};
 pub use yahoo::Yahoo;
 
 use chain::Chain;

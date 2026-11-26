@@ -1,11 +1,14 @@
-//! Holding valuation in the trading currency: quantity × latest close of
-//! the chosen Listing, with Unrealized P/L against the trading-currency cost
-//! and the weight in the listed Holdings.
+//! Holding valuation: quantity × latest close of the chosen Listing, with
+//! Unrealized P/L against the cost, in the trading currency and in the Base
+//! Currency (at the latest reference rate, against the Base-Currency cost,
+//! so currency effects are part of the result), and the weight in the
+//! listed Holdings.
 
 use rusqlite::OptionalExtension;
 use rust_decimal::RoundingStrategy;
 use serde::Serialize;
 
+use crate::holdings::ToBase;
 use crate::{Currency, Decimal, Holding, Money, NaiveDate, Result, Spectra};
 
 /// The close a Holding is valued at, with where and when it came from.
@@ -37,10 +40,26 @@ pub struct Valuation {
     /// Unrealized P/L as a percentage of cost (2 decimals).
     #[serde(with = "rust_decimal::serde::str_option")]
     pub unrealized_pl_pct: Option<Decimal>,
-    /// Share of the listed Holdings' market value, in percent (2 decimals);
-    /// `None` while their prices are in several currencies (needs FX).
+    /// Share of the listed Holdings' market value in the Base Currency, in
+    /// percent (2 decimals). Without Base-Currency values, the share in the
+    /// trading currency if all are priced in one; else `None`.
     #[serde(with = "rust_decimal::serde::str_option")]
     pub weight: Option<Decimal>,
+    /// The same figures in the Base Currency; `None` without a rate.
+    pub base: Option<BaseValuation>,
+}
+
+/// Market value and Unrealized P/L in the Base Currency.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseValuation {
+    /// Quantity × close × latest rate (cents).
+    pub market_value: Money,
+    /// Market value − Base-Currency cost value; `None` without that cost.
+    pub unrealized_pl: Option<Money>,
+    /// Unrealized P/L as a percentage of the Base-Currency cost (2 decimals).
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub unrealized_pl_pct: Option<Decimal>,
 }
 
 fn round(amount: Decimal, dp: u32) -> Decimal {
@@ -51,7 +70,11 @@ fn round(amount: Decimal, dp: u32) -> Decimal {
 
 impl Spectra {
     /// Fills in [`Holding::valuation`] for open Holdings with a known price.
-    pub(crate) fn value_holdings(&self, holdings: &mut [Holding]) -> Result<()> {
+    pub(crate) fn value_holdings(
+        &self,
+        holdings: &mut [Holding],
+        to_base: &ToBase<'_>,
+    ) -> Result<()> {
         let mut statement = self.conn.prepare_cached(
             "SELECT l.exchange, l.ticker, l.price_error IS NOT NULL,
                     p.date, p.close, p.currency, p.source, p.fetched_at
@@ -91,13 +114,18 @@ impl Spectra {
             ) else {
                 continue;
             };
-            let market_value = Money::new(round(holding.quantity * close, 2), currency);
-            let cost = holding
-                .trading
-                .as_ref()
-                .map(|t| t.cost_value)
-                .filter(|c| c.currency == currency);
-            let unrealized = cost.map(|c| market_value.amount - c.amount);
+            let exact = Money::new(holding.quantity * close, currency);
+            let (market_value, unrealized_pl, unrealized_pl_pct) =
+                figures(exact, holding.trading.as_ref().map(|t| t.cost_value));
+            let base = to_base.convert_latest(exact).map(|value| {
+                let (market_value, unrealized_pl, unrealized_pl_pct) =
+                    figures(value, holding.base.as_ref().map(|b| b.cost_value));
+                BaseValuation {
+                    market_value,
+                    unrealized_pl,
+                    unrealized_pl_pct,
+                }
+            });
             holding.valuation = Some(Valuation {
                 exchange,
                 ticker,
@@ -109,29 +137,54 @@ impl Spectra {
                     stale,
                 },
                 market_value,
-                unrealized_pl: unrealized.map(|u| Money::new(round(u, 2), currency)),
-                unrealized_pl_pct: cost
-                    .zip(unrealized)
-                    .filter(|(c, _)| !c.amount.is_zero())
-                    .map(|(c, u)| round(u / c.amount * Decimal::ONE_HUNDRED, 2)),
+                unrealized_pl,
+                unrealized_pl_pct,
                 weight: None,
+                base,
             });
         }
 
-        let values: Vec<Money> = holdings
-            .iter()
-            .filter_map(|h| Some(h.valuation.as_ref()?.market_value))
+        let valuations = || holdings.iter().filter_map(|h| h.valuation.as_ref());
+        let in_base: Option<Vec<Decimal>> = valuations()
+            .map(|v| Some(v.base.as_ref()?.market_value.amount))
             .collect();
-        let single_currency = values.windows(2).all(|w| w[0].currency == w[1].currency);
-        let total: Decimal = values.iter().map(|m| m.amount).sum();
-        if single_currency && !total.is_zero() {
-            for v in holdings.iter_mut().filter_map(|h| h.valuation.as_mut()) {
-                v.weight = Some(round(
-                    v.market_value.amount / total * Decimal::ONE_HUNDRED,
-                    2,
-                ));
+        let trading: Vec<Money> = valuations().map(|v| v.market_value).collect();
+        let values = match in_base {
+            Some(values) => Some(values),
+            None if trading.windows(2).all(|w| w[0].currency == w[1].currency) => {
+                Some(trading.iter().map(|m| m.amount).collect())
             }
+            None => None,
+        };
+        let Some(values) = values else {
+            return Ok(());
+        };
+        let total: Decimal = values.iter().sum();
+        if total.is_zero() {
+            return Ok(());
+        }
+        for (v, value) in holdings
+            .iter_mut()
+            .filter_map(|h| h.valuation.as_mut())
+            .zip(values)
+        {
+            v.weight = Some(round(value / total * Decimal::ONE_HUNDRED, 2));
         }
         Ok(())
     }
+}
+
+/// Rounded market value, and Unrealized P/L in amount and percent against
+/// `cost` when it is in the same currency.
+fn figures(exact: Money, cost: Option<Money>) -> (Money, Option<Money>, Option<Decimal>) {
+    let market_value = Money::new(round(exact.amount, 2), exact.currency);
+    let cost = cost.filter(|c| c.currency == exact.currency);
+    let unrealized = cost.map(|c| market_value.amount - c.amount);
+    (
+        market_value,
+        unrealized.map(|u| Money::new(round(u, 2), exact.currency)),
+        cost.zip(unrealized)
+            .filter(|(c, _)| !c.amount.is_zero())
+            .map(|(c, u)| round(u / c.amount * Decimal::ONE_HUNDRED, 2)),
+    )
 }

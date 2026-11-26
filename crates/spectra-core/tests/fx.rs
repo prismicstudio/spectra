@@ -65,7 +65,6 @@ fn import(spectra: &Spectra, account: AccountId, orders: &[Vec<String>]) {
 
 struct World {
     spectra: Spectra,
-    account: AccountId,
     resolver: Arc<FakeResolver>,
     prices: Arc<FakePrices>,
     fx: Arc<FakeFx>,
@@ -112,7 +111,6 @@ fn world() -> World {
     );
     World {
         spectra,
-        account,
         resolver,
         prices,
         fx,
@@ -293,4 +291,93 @@ fn offline_mode_sends_no_request_with_the_keyless_providers() {
     spectra.set_offline_mode(false).unwrap();
     refresh(&spectra, "2026-11-26", true);
     assert!(!http.requests().is_empty());
+}
+
+/// USD at 1.25 per EUR from 2026-11-02, 1.6 from 2026-11-25; closes on
+/// 2026-11-25: ACME 50 EUR, GLOBEX 120 USD.
+fn priced_world() -> World {
+    let w = world();
+    w.fx.rate("USD", date("2026-11-02"), "1.25");
+    w.fx.rate("USD", date("2026-11-25"), "1.6");
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-25"), "50");
+    w.prices
+        .close("US", "GLBX", "USD", date("2026-11-25"), "120");
+    refresh(&w.spectra, "2026-11-26", false);
+    w
+}
+
+#[test]
+fn without_a_rate_a_foreign_holding_has_no_base_currency_figures() {
+    let w = world();
+    assert!(holding(&w.spectra, GLOBEX).base.is_none());
+    let acme = holding(&w.spectra, ACME).base.unwrap();
+    assert_eq!(acme.cost_value, money("456", "EUR"));
+}
+
+#[test]
+fn holdings_are_valued_in_the_base_currency_including_currency_effects() {
+    let w = priced_world();
+
+    let globex = holding(&w.spectra, GLOBEX);
+    // Cost at the Trade date's rate: 201 USD / 1.25 = 160.80 EUR.
+    let base = globex.base.as_ref().unwrap();
+    assert_eq!(base.cost_value, money("160.8", "EUR"));
+    assert_eq!(base.average_cost, money("80.4", "EUR"));
+    let v = globex.valuation.unwrap();
+    // Trading currency: 240 USD − 201 USD.
+    assert_eq!(v.market_value, money("240", "USD"));
+    assert_eq!(v.unrealized_pl, Some(money("39", "USD")));
+    // Base Currency at the latest rate: 240 / 1.6 = 150 EUR, so the dollar's
+    // fall turns a gain into a loss of 10.80 EUR (−6.72 %).
+    let b = v.base.unwrap();
+    assert_eq!(b.market_value, money("150", "EUR"));
+    assert_eq!(b.unrealized_pl, Some(money("-10.8", "EUR")));
+    assert_eq!(b.unrealized_pl_pct, Some("-6.72".parse().unwrap()));
+    // Weights over the Portfolio in the Base Currency: 500 + 150.
+    assert_eq!(v.weight, Some("23.08".parse().unwrap()));
+
+    let acme = holding(&w.spectra, ACME).valuation.unwrap();
+    let b = acme.base.unwrap();
+    assert_eq!(b.market_value, money("500", "EUR"));
+    assert_eq!(b.unrealized_pl, Some(money("44", "EUR")));
+    assert_eq!(acme.weight, Some("76.92".parse().unwrap()));
+}
+
+#[test]
+fn changing_the_base_currency_revalues_holdings() {
+    let w = priced_world();
+    w.spectra.set_base_currency(ccy("USD")).unwrap();
+
+    let acme = holding(&w.spectra, ACME);
+    // 456 EUR × 1.25 at the Trade date.
+    assert_eq!(acme.base.unwrap().cost_value, money("570", "USD"));
+    let b = acme.valuation.unwrap().base.unwrap();
+    // 500 EUR × 1.6.
+    assert_eq!(b.market_value, money("800", "USD"));
+    assert_eq!(b.unrealized_pl, Some(money("230", "USD")));
+
+    let globex = holding(&w.spectra, GLOBEX);
+    assert_eq!(globex.base.unwrap().cost_value, money("201", "USD"));
+    assert_eq!(
+        globex.valuation.unwrap().base.unwrap().market_value,
+        money("240", "USD")
+    );
+}
+
+#[test]
+fn a_base_currency_without_cached_rates_is_fetched_on_the_next_refresh() {
+    let w = priced_world();
+    w.fx.rate("GBP", date("2026-11-02"), "0.8");
+    w.spectra.set_base_currency(ccy("GBP")).unwrap();
+    assert!(holding(&w.spectra, ACME).base.is_none());
+
+    refresh(&w.spectra, "2026-11-26", true);
+    let (currencies, from, _) = w.fx.calls().last().unwrap().clone();
+    assert_eq!(currencies, [ccy("GBP"), ccy("USD")]);
+    assert_eq!(from, date("2026-10-26"));
+    assert_eq!(
+        holding(&w.spectra, ACME).base.unwrap().cost_value,
+        money("364.8", "GBP")
+    );
 }

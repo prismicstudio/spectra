@@ -1,6 +1,7 @@
 //! Holdings: positions replayed from an Account's Trades and Corporate
 //! Actions, with Average Cost tracked in the Instrument's trading currency
-//! and in the Base Currency (the amounts actually settled, fees included).
+//! and in the Base Currency (the amounts actually settled, fees included,
+//! converted at the reference rate of the Trade date).
 //!
 //! Each Trade or Corporate Action becomes a [`Movement`] booked through
 //! [`cost_basis::book`], once per currency ([`Ledger`]). An ISIN change moves
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use cost_basis::{CostBasisMethod, Movement, Position};
 
-use crate::market::Valuation;
+use crate::market::{FxRates, Valuation};
 use crate::{
     AccountId, CorporateAction, Currency, Decimal, InstrumentRef, Money, Result, Spectra, Trade,
     TradeSide, Transaction, TransactionDetails, TransactionQuery, TransactionType,
@@ -60,7 +61,8 @@ pub struct Holding {
     /// In the trading currency; `None` if Trades used several currencies or
     /// fees could not be converted.
     pub trading: Option<CostBasis>,
-    /// In the Base Currency (settled amounts); `None` if settled in several currencies.
+    /// In the Base Currency (settled amounts at each Trade date's reference
+    /// rate); `None` while a rate is missing.
     pub base: Option<CostBasis>,
     /// An Unclassified Transaction concerns this Instrument (or an ISIN it
     /// had before), so the quantity may be wrong until it is reviewed.
@@ -68,7 +70,7 @@ pub struct Holding {
     /// ISINs this Holding was known by before ISIN changes, oldest first.
     pub previous_isins: Vec<String>,
     /// Market value at the latest close of the chosen Listing, in the
-    /// trading currency; `None` while unpriced or closed.
+    /// trading currency and the Base Currency; `None` while unpriced or closed.
     pub valuation: Option<Valuation>,
 }
 
@@ -90,7 +92,12 @@ impl Spectra {
             .filter(|t| t.transaction_type == TransactionType::Unclassified)
             .filter_map(|t| Some((Some(t.account_id.0), t.instrument.as_ref()?.isin.clone())))
             .collect();
-        let mut books = replay(CostBasisMethod::default(), transactions);
+        let rates = self.fx_rates()?;
+        let to_base = ToBase {
+            currency: self.base_currency()?,
+            rates: &rates,
+        };
+        let mut books = replay(CostBasisMethod::default(), &to_base, transactions);
         for (key, book) in &mut books {
             book.quantity_warning = std::iter::once(&key.1)
                 .chain(&book.previous_isins)
@@ -113,8 +120,24 @@ impl Spectra {
                     b.account_id.map(|id| id.0),
                 ))
         });
-        self.value_holdings(&mut holdings)?;
+        self.value_holdings(&mut holdings, &to_base)?;
         Ok(holdings)
+    }
+}
+
+/// Converts into the Base Currency at the reference rate of a date.
+pub(crate) struct ToBase<'a> {
+    pub currency: Currency,
+    pub rates: &'a FxRates,
+}
+
+impl ToBase<'_> {
+    pub fn convert(&self, money: Money, on: chrono::NaiveDate) -> Option<Money> {
+        self.rates.convert(money, self.currency, on)
+    }
+
+    pub fn convert_latest(&self, money: Money) -> Option<Money> {
+        self.rates.convert_latest(money, self.currency)
     }
 }
 
@@ -184,7 +207,11 @@ enum Event {
 
 /// Books every Trade and Corporate Action in execution order, keyed by
 /// (Account, ISIN).
-fn replay(method: CostBasisMethod, transactions: Vec<Transaction>) -> BTreeMap<Key, Book> {
+fn replay(
+    method: CostBasisMethod,
+    to_base: &ToBase<'_>,
+    transactions: Vec<Transaction>,
+) -> BTreeMap<Key, Book> {
     let mut events: Vec<(Transaction, Event)> = transactions
         .into_iter()
         .filter_map(|t| {
@@ -209,7 +236,7 @@ fn replay(method: CostBasisMethod, transactions: Vec<Transaction>) -> BTreeMap<K
     let mut books: BTreeMap<Key, Book> = BTreeMap::new();
     for (transaction, event) in events {
         match event {
-            Event::Trade(trade) => book_trade(method, &mut books, transaction, &trade),
+            Event::Trade(trade) => book_trade(method, to_base, &mut books, transaction, &trade),
             Event::CorporateAction(action) => {
                 book_corporate_action(method, &mut books, transaction.account_id, action);
             }
@@ -220,6 +247,7 @@ fn replay(method: CostBasisMethod, transactions: Vec<Transaction>) -> BTreeMap<K
 
 fn book_trade(
     method: CostBasisMethod,
+    to_base: &ToBase<'_>,
     books: &mut BTreeMap<Key, Book>,
     transaction: Transaction,
     trade: &Trade,
@@ -232,7 +260,7 @@ fn book_trade(
             instrument: instrument.clone(),
             quantity: Decimal::ZERO,
             trading: Some(empty(trade.gross.currency)),
-            base: Some(empty(trade.settled.currency)),
+            base: Some(empty(to_base.currency)),
             quantity_warning: false,
             previous_isins: Vec::new(),
         });
@@ -245,9 +273,10 @@ fn book_trade(
         let cash = trading_cash(trade)?;
         post(method, ledger, trade, cash)
     });
-    book.base = book
-        .base
-        .and_then(|ledger| post(method, ledger, trade, trade.settled));
+    book.base = book.base.and_then(|ledger| {
+        let cash = to_base.convert(trade.settled, trade.executed_at.date())?;
+        post(method, ledger, trade, cash)
+    });
 }
 
 /// Replaces the `from` units by the `to` units at unchanged total cost,
