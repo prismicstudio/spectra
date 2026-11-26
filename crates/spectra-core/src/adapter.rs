@@ -56,6 +56,8 @@ pub trait BrokerAdapter: Sync {
     fn id(&self) -> &'static str;
     /// Display name of the Broker.
     fn broker(&self) -> &'static str;
+    /// Display names of the columns of [`ParsedRow::cells`], in that order.
+    fn columns(&self) -> &'static [&'static str];
     fn detect(&self, file: &ImportFile) -> Detection;
     /// Parses a file for which [`Self::detect`] returned `Accepted`.
     fn parse(&self, file: &ImportFile) -> Result<ParsedFile>;

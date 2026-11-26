@@ -12,6 +12,7 @@ mod error;
 mod import;
 pub mod migrations;
 mod money;
+mod overrides;
 mod transactions;
 
 use std::path::Path;
@@ -22,7 +23,8 @@ pub use accounts::{Account, AccountId};
 pub use chrono::NaiveDate;
 pub use error::{Error, Result};
 pub use import::{
-    ImportFile, ImportId, ImportReport, ImportSummary, RawRow, ReportTransaction, TypeCount,
+    ImportFile, ImportId, ImportReport, ImportSummary, RawRow, ReportRow, ReportTransaction,
+    TypeCount,
 };
 pub use money::{Currency, Money};
 pub use rust_decimal::Decimal;

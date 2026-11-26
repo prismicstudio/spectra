@@ -65,6 +65,40 @@ fn deleting_an_import_removes_its_raw_rows_and_rederives_the_account() {
 }
 
 #[test]
+fn deleting_an_import_removes_the_overrides_on_its_raw_rows() {
+    let (spectra, account) = workspace();
+    let report = spectra
+        .commit_import(account.id, &nl_export(&[FEE]))
+        .unwrap();
+    let fee = spectra
+        .list_transactions(&TransactionQuery::default())
+        .unwrap()
+        .remove(0);
+    let fingerprint = spectra.raw_rows(&fee.raw_row_ids).unwrap()[0]
+        .fingerprint
+        .clone();
+    spectra
+        .set_override(
+            account.id,
+            std::slice::from_ref(&fingerprint),
+            TransactionType::Interest,
+        )
+        .unwrap();
+    assert_eq!(types(&spectra), vec![TransactionType::Interest]);
+
+    spectra.delete_import(report.import_id.unwrap()).unwrap();
+    spectra
+        .commit_import(account.id, &nl_export(&[FEE]))
+        .unwrap();
+
+    assert_eq!(
+        types(&spectra),
+        vec![TransactionType::Fee],
+        "the Override went with its Import"
+    );
+}
+
+#[test]
 fn deleting_an_unknown_import_is_not_found() {
     let (spectra, _) = workspace();
     assert!(matches!(

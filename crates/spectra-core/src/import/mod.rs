@@ -65,6 +65,8 @@ pub struct ImportReport {
     pub broker: String,
     pub export_kind: String,
     pub file_name: String,
+    /// Display names of the columns of [`ReportRow::cells`].
+    pub columns: Vec<String>,
     pub total_rows: usize,
     pub new_rows: usize,
     /// Rows the Account already had from an earlier Import.
@@ -75,7 +77,9 @@ pub struct ImportReport {
     /// Rows of the file per Transaction Type of the Transaction they land in;
     /// only non-zero counts, in [`TransactionType::ALL`] order.
     pub rows_by_type: Vec<TypeCount>,
-    /// Unclassified Transactions involving rows of this file.
+    /// Unclassified Transactions involving rows of this file: the review
+    /// list of the Import. An Override set on their rows' Fingerprints before
+    /// commit applies to the committed rows.
     pub unclassified: Vec<ReportTransaction>,
     pub warnings: Vec<String>,
 }
@@ -94,6 +98,17 @@ pub struct ReportTransaction {
     pub instrument: Option<InstrumentRef>,
     pub amount: Option<Money>,
     pub description: String,
+    /// The Transaction's Raw Rows, verbatim.
+    pub rows: Vec<ReportRow>,
+}
+
+/// A Raw Row in an [`ImportReport`], stored or not yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportRow {
+    pub fingerprint: String,
+    pub cells: Vec<String>,
+    pub override_type: Option<TransactionType>,
 }
 
 /// View model of a committed Import.
@@ -124,7 +139,11 @@ pub struct RawRow {
     pub row_number: usize,
     /// Cell values as in the file, in the adapter's canonical column order.
     pub cells: Vec<String>,
+    /// Display names of the columns of `cells`, from its Broker Adapter.
+    pub columns: Vec<String>,
     pub fingerprint: String,
+    /// The user's Transaction Type for this row, if any.
+    pub override_type: Option<TransactionType>,
 }
 
 /// A Raw Row of the Account: already stored, or new in the file being imported.
@@ -142,6 +161,10 @@ struct StoredRow {
 }
 
 struct Plan {
+    /// The Account's rows before this Import.
+    stored: Vec<StoredRow>,
+    /// The Account's Overrides by Fingerprint.
+    overrides: HashMap<String, TransactionType>,
     adapter: &'static dyn BrokerAdapter,
     export_kind: &'static str,
     warnings: Vec<String>,
@@ -240,8 +263,10 @@ impl Spectra {
     /// Unknown ids are skipped.
     pub fn raw_rows(&self, ids: &[RawRowId]) -> Result<Vec<RawRow>> {
         let mut stmt = self.conn.prepare(
-            "SELECT r.id, r.import_id, r.account_id, i.file_name, r.row_number, r.cells, r.fingerprint
+            "SELECT r.id, r.import_id, r.account_id, i.file_name, r.row_number, r.cells, r.fingerprint,
+                    i.adapter, o.transaction_type
              FROM raw_rows r JOIN imports i ON i.id = r.import_id
+             LEFT JOIN overrides o ON o.account_id = r.account_id AND o.fingerprint = r.fingerprint
              WHERE r.id = ?1",
         )?;
         let mut ids = ids.to_vec();
@@ -258,9 +283,21 @@ impl Spectra {
                     row.get::<_, i64>(4)?,
                     row.get::<_, String>(5)?,
                     row.get::<_, String>(6)?,
+                    row.get::<_, String>(7)?,
+                    row.get::<_, Option<String>>(8)?,
                 ))
             });
-            let (id, import_id, account_id, file_name, row_number, cells, fingerprint) = match row {
+            let (
+                id,
+                import_id,
+                account_id,
+                file_name,
+                row_number,
+                cells,
+                fingerprint,
+                adapter,
+                override_type,
+            ) = match row {
                 Err(rusqlite::Error::QueryReturnedNoRows) => continue,
                 row => row?,
             };
@@ -271,7 +308,11 @@ impl Spectra {
                 file_name,
                 row_number: row_number as usize,
                 cells: parse_cells(&cells)?,
+                columns: adapter::by_id(&adapter)
+                    .map(|a| a.columns().iter().map(|&c| c.to_owned()).collect())
+                    .unwrap_or_default(),
                 fingerprint,
+                override_type: override_type.map(|t| t.parse()).transpose()?,
             });
         }
         Ok(rows)
@@ -301,19 +342,23 @@ impl Spectra {
             .map(|f| by_fingerprint.get(f.as_str()).copied())
             .collect();
 
-        // The Account's rows: stored, then new.
-        let mut rows: Vec<(RowKey, &str, &[String])> = stored
-            .iter()
-            .map(|row| (RowKey::Stored(row.id), row.adapter.as_str(), &row.cells[..]))
-            .collect();
+        let overrides = self.overrides(account)?;
+        let mut rows = account_rows(&stored);
         for (i, row) in parsed.rows.iter().enumerate() {
             if duplicate_of[i].is_none() {
-                rows.push((RowKey::New(i), adapter.id(), &row.cells));
+                rows.push(AccountRow {
+                    adapter: adapter.id(),
+                    key: RowKey::New(i),
+                    cells: &row.cells,
+                    fingerprint: &fingerprints[i],
+                });
             }
         }
-        let derived = derive(&rows)?;
+        let derived = derive(&rows, &overrides)?;
 
         Ok(Plan {
+            stored,
+            overrides,
             adapter,
             export_kind: parsed.export_kind,
             warnings: parsed.warnings,
@@ -324,32 +369,54 @@ impl Spectra {
         })
     }
 
-    /// Re-derives every Transaction of `account` from its stored Raw Rows,
-    /// e.g. after some of them were deleted. Runs inside the caller's transaction.
+    /// Re-derives every Transaction of `account` from its Raw Rows and
+    /// Overrides, e.g. after an Override or a Classification Rule changed.
+    pub fn rederive(&self, account: AccountId) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.rederive_account(&tx, account)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// [`Self::rederive`] inside the caller's SQLite transaction (which runs
+    /// on this connection, so reads see its writes).
     pub(crate) fn rederive_account(
         &self,
         tx: &SqlTransaction<'_>,
         account: AccountId,
     ) -> Result<()> {
         let stored = self.stored_rows(account)?;
-        let rows: Vec<_> = stored
-            .iter()
-            .map(|row| (RowKey::Stored(row.id), row.adapter.as_str(), &row.cells[..]))
-            .collect();
-        let resolved: Vec<_> = derive(&rows)?
+        let overrides = self.overrides(account)?;
+        let derived = derive(&account_rows(&stored), &overrides)?;
+        let resolved: Vec<_> = derived
             .into_iter()
             .map(|(transaction, keys)| {
                 let ids = keys
                     .into_iter()
                     .map(|key| match key {
                         RowKey::Stored(id) => id,
-                        RowKey::New(_) => unreachable!("only stored rows were derived"),
+                        RowKey::New(_) => unreachable!("no new rows when re-deriving"),
                     })
                     .collect();
                 (transaction, ids)
             })
             .collect();
         transactions::replace_transactions(tx, account, &resolved)
+    }
+
+    /// The Account's Overrides by Fingerprint.
+    fn overrides(&self, account: AccountId) -> Result<HashMap<String, TransactionType>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT fingerprint, transaction_type FROM overrides WHERE account_id = ?1")?;
+        stmt.query_map([account.0], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .map(|row| {
+            let (fingerprint, transaction_type) = row?;
+            Ok((fingerprint, transaction_type.parse()?))
+        })
+        .collect()
     }
 
     fn stored_rows(&self, account: AccountId) -> Result<Vec<StoredRow>> {
@@ -379,12 +446,35 @@ impl Spectra {
     }
 }
 
-/// Derives Transactions from an Account's rows, grouped by the adapter that
-/// parsed them, ordered by date.
-fn derive(rows: &[(RowKey, &str, &[String])]) -> Result<Vec<(DerivedTransaction, Vec<RowKey>)>> {
-    let mut groups: BTreeMap<&str, Vec<(RowKey, &[String])>> = BTreeMap::new();
-    for &(key, adapter, cells) in rows {
-        groups.entry(adapter).or_default().push((key, cells));
+/// A Raw Row of an Account as input to derivation.
+struct AccountRow<'a> {
+    adapter: &'a str,
+    key: RowKey,
+    cells: &'a [String],
+    fingerprint: &'a str,
+}
+
+fn account_rows(stored: &[StoredRow]) -> Vec<AccountRow<'_>> {
+    stored
+        .iter()
+        .map(|row| AccountRow {
+            adapter: &row.adapter,
+            key: RowKey::Stored(row.id),
+            cells: &row.cells,
+            fingerprint: &row.fingerprint,
+        })
+        .collect()
+}
+
+/// Derives an Account's Transactions from all its rows, per Broker Adapter,
+/// with each row's Override (by Fingerprint) applied. Sorted by date.
+fn derive(
+    rows: &[AccountRow<'_>],
+    overrides: &HashMap<String, TransactionType>,
+) -> Result<Vec<(DerivedTransaction, Vec<RowKey>)>> {
+    let mut groups: BTreeMap<&str, Vec<&AccountRow<'_>>> = BTreeMap::new();
+    for row in rows {
+        groups.entry(row.adapter).or_default().push(row);
     }
     let mut derived = Vec::new();
     for (id, rows) in groups {
@@ -392,13 +482,13 @@ fn derive(rows: &[(RowKey, &str, &[String])]) -> Result<Vec<(DerivedTransaction,
             .ok_or_else(|| Error::Invalid(format!("no Broker Adapter \"{id}\"")))?;
         let adapter_rows: Vec<_> = rows
             .iter()
-            .map(|(_, cells)| AdapterRow {
-                cells,
-                override_type: None,
+            .map(|row| AdapterRow {
+                cells: row.cells,
+                override_type: overrides.get(row.fingerprint).copied(),
             })
             .collect();
         for transaction in group_adapter.derive(&adapter_rows)? {
-            let keys = transaction.rows.iter().map(|&i| rows[i].0).collect();
+            let keys = transaction.rows.iter().map(|&i| rows[i].key).collect();
             derived.push((transaction, keys));
         }
     }
@@ -440,7 +530,7 @@ fn report(plan: &Plan, file: &ImportFile, import_id: Option<ImportId>) -> Import
             };
         }
         if in_file {
-            file_transactions.push(transaction);
+            file_transactions.push((transaction, keys));
         }
     }
 
@@ -457,6 +547,12 @@ fn report(plan: &Plan, file: &ImportFile, import_id: Option<ImportId>) -> Import
         broker: plan.adapter.broker().to_owned(),
         export_kind: plan.export_kind.to_owned(),
         file_name: file.name.clone(),
+        columns: plan
+            .adapter
+            .columns()
+            .iter()
+            .map(|&c| c.to_owned())
+            .collect(),
         total_rows: plan.rows.len(),
         new_rows: plan.rows.len() - duplicate_rows,
         duplicate_rows,
@@ -471,14 +567,34 @@ fn report(plan: &Plan, file: &ImportFile, import_id: Option<ImportId>) -> Import
             .collect(),
         unclassified: file_transactions
             .into_iter()
-            .filter(|t| t.transaction_type == TransactionType::Unclassified)
-            .map(|t| ReportTransaction {
+            .filter(|(t, _)| t.transaction_type == TransactionType::Unclassified)
+            .map(|(t, keys)| ReportTransaction {
                 date: t.date,
                 instrument: t.instrument.clone(),
                 amount: t.amount,
                 description: t.description.clone(),
+                rows: keys.iter().map(|key| report_row(plan, key)).collect(),
             })
             .collect(),
         warnings: plan.warnings.clone(),
+    }
+}
+
+fn report_row(plan: &Plan, key: &RowKey) -> ReportRow {
+    let (cells, fingerprint) = match key {
+        RowKey::New(i) => (&plan.rows[*i].cells, &plan.fingerprints[*i]),
+        RowKey::Stored(id) => {
+            let row = plan
+                .stored
+                .iter()
+                .find(|row| row.id == *id)
+                .expect("derived rows come from the plan");
+            (&row.cells, &row.fingerprint)
+        }
+    };
+    ReportRow {
+        fingerprint: fingerprint.clone(),
+        cells: cells.clone(),
+        override_type: plan.overrides.get(fingerprint).copied(),
     }
 }

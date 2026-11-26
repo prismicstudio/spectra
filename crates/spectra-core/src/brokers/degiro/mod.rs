@@ -18,6 +18,22 @@ const ACCOUNT_EXPORT: &str = "Account";
 
 pub struct Degiro;
 
+/// Display names of the canonical columns (see `format::CANONICAL`).
+const COLUMN_NAMES: [&str; COLUMNS] = [
+    "Date",
+    "Time",
+    "Value date",
+    "Product",
+    "ISIN",
+    "Description",
+    "FX",
+    "Currency",
+    "Amount",
+    "Balance currency",
+    "Balance",
+    "Order Id",
+];
+
 /// Header cells that only DEGIRO's Portfolio export has.
 const PORTFOLIO_HEADERS: &[&str] = &["Symbool/ISIN", "Symbol/ISIN", "Slotkoers", "Closing"];
 /// Header cells that only DEGIRO's Transactions export has.
@@ -41,6 +57,10 @@ impl BrokerAdapter for Degiro {
 
     fn broker(&self) -> &'static str {
         "DEGIRO"
+    }
+
+    fn columns(&self) -> &'static [&'static str] {
+        &COLUMN_NAMES
     }
 
     fn detect(&self, file: &ImportFile) -> Detection {

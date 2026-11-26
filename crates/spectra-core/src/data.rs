@@ -100,8 +100,8 @@ impl Spectra {
     /// Deletes the Import `id` with its Raw Rows, and re-derives its Account's
     /// Transactions from the Raw Rows that remain.
     ///
-    /// Anything attached to the deleted Raw Rows by foreign key (Transaction
-    /// links, Overrides) goes with them via `ON DELETE CASCADE`.
+    /// Transaction links go with the deleted Raw Rows via `ON DELETE CASCADE`;
+    /// their Overrides (keyed by Fingerprint) are deleted explicitly.
     pub fn delete_import(&self, id: ImportId) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         let account: Option<i64> = tx
@@ -112,6 +112,13 @@ impl Spectra {
             )
             .optional()?;
         let account = AccountId(account.ok_or(Error::NotFound("Import"))?);
+        // Overrides are keyed by Fingerprint (no foreign key), so remove the
+        // ones on this Import's Raw Rows explicitly.
+        tx.execute(
+            "DELETE FROM overrides WHERE account_id = ?1
+               AND fingerprint IN (SELECT fingerprint FROM raw_rows WHERE import_id = ?2)",
+            [account.0, id.0],
+        )?;
         tx.execute("DELETE FROM raw_rows WHERE import_id = ?1", [id.0])?;
         tx.execute("DELETE FROM imports WHERE id = ?1", [id.0])?;
         self.rederive_account(&tx, account)?;
