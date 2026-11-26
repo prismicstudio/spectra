@@ -13,6 +13,7 @@ mod dividends;
 mod error;
 mod holdings;
 mod import;
+pub mod market;
 pub mod migrations;
 mod money;
 mod overrides;
