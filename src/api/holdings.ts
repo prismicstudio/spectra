@@ -21,6 +21,10 @@ export const HoldingSchema = z.object({
   closed: z.boolean(),
   trading: CostBasisSchema.nullable(),
   base: CostBasisSchema.nullable(),
+  /** An Unclassified row concerns this Instrument: the quantity may be wrong. */
+  quantityWarning: z.boolean(),
+  /** ISINs this Holding had before ISIN changes, oldest first. */
+  previousIsins: z.array(z.string()),
 })
 
 export type Holding = z.infer<typeof HoldingSchema>

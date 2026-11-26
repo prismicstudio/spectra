@@ -1,10 +1,13 @@
+import { TriangleAlertIcon } from "lucide-react"
 import { useEffect, useState } from "react"
+import { Link } from "react-router"
 
 import type { Account } from "@/api/accounts"
 import { listHoldings, type Holding } from "@/api/holdings"
 import { formatMoney, type Money } from "@/api/money"
 import { RequiresImports } from "@/components/requires-imports"
 import { SortableHead, useSorted } from "@/components/sortable-head"
+import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import {
@@ -173,7 +176,25 @@ function HoldingRow({ holding }: { holding: Holding }) {
           </span>
           <span className="text-xs text-muted-foreground">
             {holding.instrument.isin}
+            {holding.previousIsins.length > 0
+              ? ` (was ${holding.previousIsins.join(", ")})`
+              : null}
           </span>
+          {holding.quantityWarning ? (
+            <Badge
+              variant="destructive"
+              className="mt-1"
+              render={
+                <Link
+                  to="/transactions"
+                  title="An unclassified row concerns this Instrument. Review it under Transactions."
+                />
+              }
+            >
+              <TriangleAlertIcon />
+              Quantities may be wrong
+            </Badge>
+          ) : null}
         </div>
       </TableCell>
       <TableCell className="text-right tabular-nums">
