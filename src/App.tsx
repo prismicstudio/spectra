@@ -1,47 +1,62 @@
 import type { CSSProperties } from "react"
+import { HashRouter, Navigate, Outlet, Route, Routes } from "react-router"
+
+import { createRegistry, type Registry, type Screen } from "@/app/registry"
 import { AppSidebar } from "@/components/app-sidebar"
-import { ChartAreaInteractive } from "@/components/chart-area-interactive"
-import { DataTable } from "@/components/data-table"
-import { SectionCards } from "@/components/section-cards"
 import { SiteHeader } from "@/components/site-header"
-import {
-  SidebarInset,
-  SidebarProvider,
-} from "@/components/ui/sidebar"
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { Greet } from "@/components/greet"
-import data from "@/app/dashboard/data.json"
+import { coreScreens } from "@/screens"
+
+const registry = createRegistry(coreScreens)
 
 export default function App() {
   return (
     <TooltipProvider>
-      <SidebarProvider
-        style={
-          {
-            "--sidebar-width": "calc(var(--spacing) * 72)",
-            "--header-height": "calc(var(--spacing) * 12)",
-          } as CSSProperties
-        }
-      >
-        <AppSidebar variant="inset" />
-        <SidebarInset>
-          <SiteHeader />
-          <div className="flex flex-1 flex-col">
-            <div className="@container/main flex flex-1 flex-col gap-2">
-              <div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6">
-                <SectionCards />
-                <div className="px-4 lg:px-6">
-                  <Greet />
-                </div>
-                <div className="px-4 lg:px-6">
-                  <ChartAreaInteractive />
-                </div>
-                <DataTable data={data} />
-              </div>
-            </div>
-          </div>
-        </SidebarInset>
-      </SidebarProvider>
+      <HashRouter>
+        <Routes>
+          <Route element={<Shell registry={registry} />}>
+            {registry.screens.map((screen) => (
+              <Route
+                key={screen.path}
+                index={screen.path === ""}
+                path={screen.path || undefined}
+                element={<ScreenPage screen={screen} />}
+              />
+            ))}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </HashRouter>
     </TooltipProvider>
+  )
+}
+
+function Shell({ registry }: { registry: Registry }) {
+  return (
+    <SidebarProvider
+      style={
+        {
+          "--sidebar-width": "calc(var(--spacing) * 60)",
+          "--header-height": "calc(var(--spacing) * 12)",
+        } as CSSProperties
+      }
+    >
+      <AppSidebar registry={registry} variant="inset" />
+      <SidebarInset>
+        <Outlet />
+      </SidebarInset>
+    </SidebarProvider>
+  )
+}
+
+function ScreenPage({ screen }: { screen: Screen }) {
+  return (
+    <>
+      <SiteHeader title={screen.title} />
+      <div className="flex flex-1 flex-col">
+        <screen.component />
+      </div>
+    </>
   )
 }
