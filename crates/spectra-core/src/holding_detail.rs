@@ -7,6 +7,7 @@ use rust_decimal::RoundingStrategy;
 use serde::{Deserialize, Serialize};
 
 use crate::dividends::Totals;
+use crate::market::Listing;
 use crate::{
     AccountId, Currency, Decimal, Dividend, DividendAmounts, Error, Holding, HoldingQuery, Money,
     Result, Spectra, Transaction, TransactionDetails, TransactionQuery,
@@ -53,6 +54,10 @@ pub struct HoldingDetail {
     /// `None` when closed, without a single Base Currency cost, or when a
     /// Dividend in the window has no Base Currency amount yet.
     pub yield_on_cost: Option<YieldOnCost>,
+    /// Candidate Listings for pricing, the chosen one flagged.
+    pub listings: Vec<Listing>,
+    /// The user's sector tag on the Instrument (or a previous ISIN of it).
+    pub sector: Option<String>,
 }
 
 /// Trailing twelve months Gross Dividends ÷ (Average Cost × quantity), in
@@ -94,6 +99,8 @@ impl Spectra {
             })
             .collect();
 
+        let sector = self.sector_of(&isins)?;
+        let listings = self.listings(&holding.instrument.isin)?;
         let yield_on_cost = yield_on_cost(&holding, &transactions, query.today);
         let mut totals = Totals::default();
         let dividends: Vec<HoldingDividend> = transactions
@@ -120,6 +127,8 @@ impl Spectra {
             dividends,
             dividend_totals: totals.amounts(),
             yield_on_cost,
+            listings,
+            sector,
         })
     }
 }

@@ -3,7 +3,11 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use common::*;
+use spectra_core::market::fake::{FakePrices, FakeResolver};
+use spectra_core::market::{AssetType, ListingCandidate, Providers, RefreshRequest};
 use spectra_core::{
     AccountId, Currency, Decimal, HoldingDetail, HoldingDetailQuery, Money, NaiveDate, Spectra,
     TransactionType,
@@ -323,4 +327,155 @@ fn the_detail_warns_like_the_holdings_row_when_a_row_is_unclassified() {
     );
     let d = detail(&spectra, Some(account.id), ACME, "2026-11-26");
     assert!(d.holding.quantity_warning, "{:#?}", d.transactions);
+}
+
+fn listing(exchange: &str, ticker: &str) -> ListingCandidate {
+    ListingCandidate {
+        exchange: exchange.into(),
+        ticker: ticker.into(),
+        name: None,
+        currency: Some(Currency::new("EUR").unwrap()),
+        asset_type: AssetType::Stock,
+    }
+}
+
+/// ACME bought on 2026-01-02, listed in Amsterdam (chosen) and on Xetra.
+fn priced_world() -> (Spectra, AccountId, Arc<FakePrices>) {
+    let resolver = Arc::new(
+        FakeResolver::new("FakeFIGI").with(ACME, vec![listing("NA", "ACME"), listing("GY", "AC1")]),
+    );
+    let prices = Arc::new(FakePrices::new("FakeQuotes"));
+    prices.close("NA", "ACME", "EUR", date("2026-11-25"), "50");
+    prices.close("GY", "AC1", "EUR", date("2026-01-02"), "40");
+    prices.close("GY", "AC1", "EUR", date("2026-11-25"), "49.5");
+    let spectra = Spectra::open_in_memory().unwrap().with_providers(
+        Providers::none()
+            .with_resolver(resolver)
+            .with_prices(prices.clone()),
+    );
+    let account = spectra.create_account("DEGIRO").unwrap().id;
+    import(
+        &spectra,
+        account,
+        &[eur_order(
+            "02-01-2026",
+            1,
+            "Koop 10 @ 40 EUR",
+            "-400,00",
+            "1,00",
+        )],
+    );
+    refresh(&spectra, "2026-11-26");
+    (spectra, account, prices)
+}
+
+fn refresh(spectra: &Spectra, today: &str) {
+    spectra
+        .refresh_market_data(&RefreshRequest {
+            today: date(today),
+            force: true,
+        })
+        .unwrap();
+}
+
+#[test]
+fn the_detail_shows_the_listing_candidates_and_unrealized_pl() {
+    let (spectra, _, _) = priced_world();
+
+    let d = detail(&spectra, None, ACME, "2026-11-26");
+    let listings: Vec<(&str, bool)> = d
+        .listings
+        .iter()
+        .map(|l| (l.exchange.as_str(), l.chosen))
+        .collect();
+    assert_eq!(listings, [("GY", false), ("NA", true)]);
+    // 10 × 50 − 401 = 99.
+    let v = d.holding.valuation.unwrap();
+    assert_eq!(v.unrealized_pl, Some(money("99", "EUR")));
+}
+
+#[test]
+fn overriding_the_listing_refetches_its_prices_from_the_first_trade_and_survives_refresh() {
+    let (spectra, _, prices) = priced_world();
+    let xetra = detail(&spectra, None, ACME, "2026-11-26")
+        .listings
+        .into_iter()
+        .find(|l| l.exchange == "GY")
+        .unwrap();
+
+    spectra.set_listing_override(ACME, Some(xetra.id)).unwrap();
+    refresh(&spectra, "2026-11-26");
+
+    let (asked, from, _) = prices.calls().last().unwrap().clone();
+    assert_eq!((asked.ticker.as_str(), from), ("AC1", date("2026-01-02")));
+    let d = detail(&spectra, None, ACME, "2026-11-26");
+    let v = d.holding.valuation.unwrap();
+    assert_eq!(
+        (v.ticker.as_str(), v.price.close),
+        ("AC1", money("49.5", "EUR"))
+    );
+    assert!(
+        d.listings
+            .iter()
+            .any(|l| l.ticker == "AC1" && l.chosen && l.overridden)
+    );
+
+    refresh(&spectra, "2026-11-27");
+    let d = detail(&spectra, None, ACME, "2026-11-27");
+    assert_eq!(d.holding.valuation.unwrap().ticker, "AC1");
+}
+
+#[test]
+fn a_sector_tag_is_kept_per_instrument_and_survives_refresh() {
+    let (spectra, account, _) = priced_world();
+    assert_eq!(
+        detail(&spectra, Some(account), ACME, "2026-11-26").sector,
+        None
+    );
+
+    spectra.set_sector(ACME, Some("  Industrials ")).unwrap();
+    refresh(&spectra, "2026-11-27");
+
+    assert_eq!(
+        detail(&spectra, Some(account), ACME, "2026-11-27")
+            .sector
+            .as_deref(),
+        Some("Industrials")
+    );
+    assert_eq!(
+        detail(&spectra, None, ACME, "2026-11-27").sector.as_deref(),
+        Some("Industrials")
+    );
+}
+
+#[test]
+fn sector_suggestions_are_the_distinct_tags_in_use() {
+    let (spectra, _) = acme_world();
+    spectra.set_sector(ACME, Some("Technology")).unwrap();
+    spectra.set_sector(GLOBEX, Some("Energy")).unwrap();
+    spectra
+        .set_sector("IE0000000003", Some("Technology"))
+        .unwrap();
+    assert_eq!(spectra.sectors().unwrap(), ["Energy", "Technology"]);
+
+    // Clearing (or blanking) a tag removes it from the suggestions.
+    spectra.set_sector(GLOBEX, None).unwrap();
+    spectra.set_sector("IE0000000003", Some("  ")).unwrap();
+    assert_eq!(spectra.sectors().unwrap(), ["Technology"]);
+}
+
+#[test]
+fn a_sector_tag_survives_reimport_and_deleting_all_data_clears_it() {
+    let (spectra, account) = acme_world();
+    spectra.set_sector(ACME, Some("Industrials")).unwrap();
+    spectra.rederive(account).unwrap();
+    assert_eq!(
+        detail(&spectra, Some(account), ACME, "2026-11-26")
+            .sector
+            .as_deref(),
+        Some("Industrials")
+    );
+
+    spectra.delete_all_data().unwrap();
+    assert!(spectra.sectors().unwrap().is_empty());
 }

@@ -18,6 +18,7 @@ pub mod market;
 pub mod migrations;
 mod money;
 mod overrides;
+mod sectors;
 mod trades;
 mod transactions;
 
