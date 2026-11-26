@@ -34,7 +34,8 @@ bun run tauri dev
 
 - `crates/spectra-core/`: the Tauri-free Rust core. It owns Broker Adapters,
   classification, the ledger, Holdings and dividend calculations, persistence
-  and market data, behind the `Spectra` facade.
+  and market data, behind the `Spectra` facade. To add a broker, read
+  [Writing a Broker Adapter](docs/broker-adapters.md).
 - `src-tauri/`: the desktop app crate. Tauri commands are one-line delegations
   to the core facade.
 - `src/`: the React frontend. It only renders view models from the core and

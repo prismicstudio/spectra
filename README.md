@@ -67,7 +67,7 @@ The DEGIRO import recognises the column headers in any export language, and
 reads the descriptions whether they are written in Dutch or English.
 
 Want your broker supported? Each broker is a self-contained Broker Adapter in
-the Rust core; see [CONTRIBUTING.md](CONTRIBUTING.md). Opening an issue with
+the Rust core; see [Writing a Broker Adapter](docs/broker-adapters.md). Opening an issue with
 an anonymised sample of the export is a great first step.
 
 ## Exporting from DEGIRO
