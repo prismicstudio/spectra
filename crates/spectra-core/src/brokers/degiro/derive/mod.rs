@@ -10,6 +10,7 @@
 //! module here with `pub(super) fn group(pool: &mut Pool)` and add it to
 //! [`GROUPING_RULES`] at the right position. Earlier rules get first pick.
 
+mod corporate_action;
 mod dividend;
 mod fx_conversion;
 mod internal;
@@ -36,6 +37,7 @@ const GROUPING_RULES: &[GroupingRule] = &[
     overridden::group,
     withdrawal::group,
     internal::group,
+    corporate_action::group,
     // Trades take FX pairs with an Order Id, so they run before Dividends
     // (which take the automatic ones that settle them); the rest are FX Conversions.
     trade::group,
@@ -194,7 +196,7 @@ impl Draft {
 
 /// Whether `text` is shaped like an ISIN (DEGIRO also puts pseudo-codes such
 /// as `NLFLATEXACNT` in that column).
-fn is_isin(text: &str) -> bool {
+pub(super) fn is_isin(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes.len() == 12
         && bytes[..2].iter().all(u8::is_ascii_uppercase)

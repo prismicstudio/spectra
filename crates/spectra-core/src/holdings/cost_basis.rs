@@ -37,6 +37,9 @@ pub(crate) enum Movement {
         quantity: Decimal,
         proceeds: Decimal,
     },
+    /// A Corporate Action: the position now counts `quantity` units, at
+    /// unchanged total cost.
+    Requantify { quantity: Decimal },
 }
 
 /// Applies `movement` to `position`; returns the Realized P/L it produces.
@@ -64,6 +67,10 @@ pub(crate) fn book(
                 position.cost = Decimal::ZERO;
             }
             proceeds - released
+        }
+        (CostBasisMethod::AverageCost, Movement::Requantify { quantity }) => {
+            position.quantity = quantity;
+            Decimal::ZERO
         }
     }
 }

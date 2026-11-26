@@ -116,6 +116,8 @@ pub enum TransactionDetails {
     FxConversion(FxConversion),
     /// A Buy or Sell.
     Trade(crate::Trade),
+    /// A split, reverse split or ISIN change.
+    CorporateAction(crate::CorporateAction),
 }
 
 /// An exchange of one currency for another outside any Trade or Dividend.

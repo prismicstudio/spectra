@@ -1,13 +1,17 @@
-//! Holdings: positions replayed from an Account's Trades, with Average Cost
-//! tracked in the Instrument's trading currency and in the Base Currency
-//! (the amounts actually settled, fees included).
+//! Holdings: positions replayed from an Account's Trades and Corporate
+//! Actions, with Average Cost tracked in the Instrument's trading currency
+//! and in the Base Currency (the amounts actually settled, fees included).
 //!
-//! Each Trade becomes a [`Movement`] booked through [`cost_basis::book`],
-//! once per currency ([`Ledger`]). Portfolio Holdings sum the Account ones.
+//! Each Trade or Corporate Action becomes a [`Movement`] booked through
+//! [`cost_basis::book`], once per currency ([`Ledger`]). An ISIN change moves
+//! the whole Holding (cost and Realized P/L) to the new Instrument.
+//! Portfolio Holdings sum the Account ones. A Holding whose Instrument has
+//! Unclassified Transactions carries a quantity warning: an unrecognised
+//! row may have changed it.
 
 mod cost_basis;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rust_decimal::RoundingStrategy;
 use serde::{Deserialize, Serialize};
@@ -15,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use cost_basis::{CostBasisMethod, Movement, Position};
 
 use crate::{
-    AccountId, Currency, Decimal, InstrumentRef, Money, Result, Spectra, Trade, TradeSide,
-    Transaction, TransactionDetails, TransactionQuery, TransactionType,
+    AccountId, CorporateAction, Currency, Decimal, InstrumentRef, Money, Result, Spectra, Trade,
+    TradeSide, Transaction, TransactionDetails, TransactionQuery, TransactionType,
 };
 
 /// Filter for [`Spectra::list_holdings`].
@@ -57,17 +61,37 @@ pub struct Holding {
     pub trading: Option<CostBasis>,
     /// In the Base Currency (settled amounts); `None` if settled in several currencies.
     pub base: Option<CostBasis>,
+    /// An Unclassified Transaction concerns this Instrument (or an ISIN it
+    /// had before), so the quantity may be wrong until it is reviewed.
+    pub quantity_warning: bool,
+    /// ISINs this Holding was known by before ISIN changes, oldest first.
+    pub previous_isins: Vec<String>,
 }
 
 impl Spectra {
     /// Holdings of one Account or of the Portfolio, ordered by Instrument name.
     pub fn list_holdings(&self, query: &HoldingQuery) -> Result<Vec<Holding>> {
-        let trades = self.list_transactions(&TransactionQuery {
+        let transactions = self.list_transactions(&TransactionQuery {
             account: query.account,
-            types: vec![TransactionType::Buy, TransactionType::Sell],
+            types: vec![
+                TransactionType::Buy,
+                TransactionType::Sell,
+                TransactionType::CorporateAction,
+                TransactionType::Unclassified,
+            ],
             ..TransactionQuery::default()
         })?;
-        let mut books = replay(CostBasisMethod::default(), trades);
+        let unclassified: BTreeSet<Key> = transactions
+            .iter()
+            .filter(|t| t.transaction_type == TransactionType::Unclassified)
+            .filter_map(|t| Some((Some(t.account_id.0), t.instrument.as_ref()?.isin.clone())))
+            .collect();
+        let mut books = replay(CostBasisMethod::default(), transactions);
+        for (key, book) in &mut books {
+            book.quantity_warning = std::iter::once(&key.1)
+                .chain(&book.previous_isins)
+                .any(|isin| unclassified.contains(&(key.0, isin.clone())));
+        }
         if query.account.is_none() {
             books = combine(books);
         }
@@ -127,6 +151,8 @@ struct Book {
     quantity: Decimal,
     trading: Option<Ledger>,
     base: Option<Ledger>,
+    quantity_warning: bool,
+    previous_isins: Vec<String>,
 }
 
 impl Book {
@@ -138,50 +164,152 @@ impl Book {
             closed: self.quantity.is_zero(),
             trading: self.trading.map(|l| l.cost_basis()),
             base: self.base.map(|l| l.cost_basis()),
+            quantity_warning: self.quantity_warning,
+            previous_isins: self.previous_isins,
         }
     }
 }
 
-/// Books every Trade in execution order, keyed by (Account, ISIN).
+/// What changes a Holding, in the order it happened.
+enum Event {
+    Trade(Trade),
+    CorporateAction(CorporateAction),
+}
+
+/// Books every Trade and Corporate Action in execution order, keyed by
+/// (Account, ISIN).
 fn replay(method: CostBasisMethod, transactions: Vec<Transaction>) -> BTreeMap<Key, Book> {
-    let mut trades: Vec<(Transaction, Trade)> = transactions
+    let mut events: Vec<(Transaction, Event)> = transactions
         .into_iter()
-        .filter_map(|t| match (&t.details, &t.instrument) {
-            (TransactionDetails::Trade(trade), Some(_)) => {
-                let trade = trade.clone();
-                Some((t, trade))
-            }
-            _ => None,
+        .filter_map(|t| {
+            let event = match (&t.details, &t.instrument) {
+                (TransactionDetails::Trade(trade), Some(_)) => Event::Trade(trade.clone()),
+                (TransactionDetails::CorporateAction(action), _) => {
+                    Event::CorporateAction(action.clone())
+                }
+                _ => return None,
+            };
+            Some((t, event))
         })
         .collect();
-    trades.sort_by_key(|(t, trade)| (trade.executed_at, t.id.0));
+    events.sort_by_key(|(t, event)| {
+        let at = match event {
+            Event::Trade(trade) => trade.executed_at,
+            Event::CorporateAction(action) => action.effective_at,
+        };
+        (at, t.id.0)
+    });
 
     let mut books: BTreeMap<Key, Book> = BTreeMap::new();
-    for (transaction, trade) in trades {
-        let instrument = transaction.instrument.expect("filtered on Instrument");
-        let book = books
-            .entry((Some(transaction.account_id.0), instrument.isin.clone()))
-            .or_insert_with(|| Book {
-                account: Some(transaction.account_id),
-                instrument: instrument.clone(),
-                quantity: Decimal::ZERO,
-                trading: Some(empty(trade.gross.currency)),
-                base: Some(empty(trade.settled.currency)),
-            });
-        book.instrument = instrument;
-        book.quantity += match trade.side {
-            TradeSide::Buy => trade.quantity,
-            TradeSide::Sell => -trade.quantity,
-        };
-        book.trading = book.trading.and_then(|ledger| {
-            let cash = trading_cash(&trade)?;
-            post(method, ledger, &trade, cash)
-        });
-        book.base = book
-            .base
-            .and_then(|ledger| post(method, ledger, &trade, trade.settled));
+    for (transaction, event) in events {
+        match event {
+            Event::Trade(trade) => book_trade(method, &mut books, transaction, &trade),
+            Event::CorporateAction(action) => {
+                book_corporate_action(method, &mut books, transaction.account_id, action);
+            }
+        }
     }
     books
+}
+
+fn book_trade(
+    method: CostBasisMethod,
+    books: &mut BTreeMap<Key, Book>,
+    transaction: Transaction,
+    trade: &Trade,
+) {
+    let instrument = transaction.instrument.expect("filtered on Instrument");
+    let book = books
+        .entry((Some(transaction.account_id.0), instrument.isin.clone()))
+        .or_insert_with(|| Book {
+            account: Some(transaction.account_id),
+            instrument: instrument.clone(),
+            quantity: Decimal::ZERO,
+            trading: Some(empty(trade.gross.currency)),
+            base: Some(empty(trade.settled.currency)),
+            quantity_warning: false,
+            previous_isins: Vec::new(),
+        });
+    book.instrument = instrument;
+    book.quantity += match trade.side {
+        TradeSide::Buy => trade.quantity,
+        TradeSide::Sell => -trade.quantity,
+    };
+    book.trading = book.trading.and_then(|ledger| {
+        let cash = trading_cash(trade)?;
+        post(method, ledger, trade, cash)
+    });
+    book.base = book
+        .base
+        .and_then(|ledger| post(method, ledger, trade, trade.settled));
+}
+
+/// Replaces the `from` units by the `to` units at unchanged total cost,
+/// moving the Holding to the `to` Instrument when the ISIN changed. A
+/// Corporate Action on nothing held changes nothing.
+fn book_corporate_action(
+    method: CostBasisMethod,
+    books: &mut BTreeMap<Key, Book>,
+    account: AccountId,
+    mut action: CorporateAction,
+) {
+    let held = |isin: &str, books: &BTreeMap<Key, Book>| {
+        books
+            .get(&(Some(account.0), isin.to_owned()))
+            .map(|b| b.quantity)
+    };
+    if !action.direction_known
+        && held(&action.from.instrument.isin, books) != Some(action.from.quantity)
+        && held(&action.to.instrument.isin, books) == Some(action.to.quantity)
+    {
+        std::mem::swap(&mut action.from, &mut action.to);
+    }
+    let Some(mut book) = books.remove(&(Some(account.0), action.from.instrument.isin.clone()))
+    else {
+        return;
+    };
+    let quantity = book.quantity - action.from.quantity + action.to.quantity;
+    let requantify = |ledger: Option<Ledger>| {
+        ledger.map(|mut ledger| {
+            cost_basis::book(
+                method,
+                &mut ledger.position,
+                Movement::Requantify { quantity },
+            );
+            ledger
+        })
+    };
+    book.quantity = quantity;
+    book.trading = requantify(book.trading);
+    book.base = requantify(book.base);
+    if action.from.instrument.isin != action.to.instrument.isin {
+        book.previous_isins.push(action.from.instrument.isin);
+    }
+    book.instrument = action.to.instrument;
+    let key = (Some(account.0), book.instrument.isin.clone());
+    match books.remove(&key) {
+        Some(existing) => {
+            books.insert(key, merge(existing, book));
+        }
+        None => {
+            books.insert(key, book);
+        }
+    }
+}
+
+/// Two Holdings of the same Instrument as one.
+fn merge(mut total: Book, book: Book) -> Book {
+    total.instrument = book.instrument;
+    total.quantity += book.quantity;
+    total.trading = add(total.trading, book.trading);
+    total.base = add(total.base, book.base);
+    total.quantity_warning |= book.quantity_warning;
+    for isin in book.previous_isins {
+        if !total.previous_isins.contains(&isin) {
+            total.previous_isins.push(isin);
+        }
+    }
+    total
 }
 
 fn empty(currency: Currency) -> Ledger {
@@ -244,9 +372,12 @@ fn combine(books: BTreeMap<Key, Book>) -> BTreeMap<Key, Book> {
                 );
             }
             Some(total) => {
-                total.quantity += book.quantity;
-                total.trading = add(total.trading, book.trading);
-                total.base = add(total.base, book.base);
+                let instrument = total.instrument.clone();
+                let merged = merge(total.clone(), book);
+                *total = Book {
+                    instrument,
+                    ..merged
+                };
             }
         }
     }

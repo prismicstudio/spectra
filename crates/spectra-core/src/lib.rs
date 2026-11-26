@@ -7,6 +7,7 @@
 mod accounts;
 pub mod adapter;
 mod brokers;
+mod corporate_actions;
 mod data;
 mod dividends;
 mod error;
@@ -24,6 +25,7 @@ use rusqlite::Connection;
 
 pub use accounts::{Account, AccountId};
 pub use chrono::NaiveDate;
+pub use corporate_actions::{CorporateAction, CorporateActionLeg};
 pub use dividends::{
     DividendAmounts, DividendPeriod, DividendQuery, DividendSummary, InstrumentDividends,
 };

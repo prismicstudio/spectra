@@ -36,6 +36,10 @@ pub(super) enum RowKind {
     WithdrawalPayout,
     /// Standalone costs such as the yearly exchange connection fee.
     StandaloneFee,
+    /// One side of a split or ISIN change (`SPLIT AANPASSING: …`,
+    /// `STOCK SPLIT: …`, `ISIN CHANGE: …`, `WIJZIGING ISIN: …`,
+    /// `PRODUCTWIJZIGING: …`); pairs into a Corporate Action.
+    CorporateAction,
     /// No rule matched.
     Unknown,
 }
@@ -75,6 +79,12 @@ pub(super) const CLASSIFICATION_RULES: &[(&str, RowKind)] = &[
     (
         r"^DEGIRO (Aansluitingskosten|Exchange Connection Fee)\b",
         RowKind::StandaloneFee,
+    ),
+    // Mergers with cash (`FUSIE`, `MERGER:`), spin-offs, rights issues and
+    // delistings deliberately match nothing: they stay Unclassified.
+    (
+        r"^(SPLIT AANPASSING|STOCK SPLIT|ISIN CHANGE|WIJZIGING ISIN|PRODUCTWIJZIGING|PRODUCT CHANGE):",
+        RowKind::CorporateAction,
     ),
 ];
 
