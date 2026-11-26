@@ -80,6 +80,10 @@ pub fn run() {
             commands::delete_all_data,
             commands::delete_import,
             commands::delete_account,
+            commands::raw_rows,
+            commands::review_list,
+            commands::set_override,
+            commands::clear_override,
         ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {

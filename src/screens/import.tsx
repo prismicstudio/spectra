@@ -6,8 +6,11 @@ import { Link } from "react-router"
 import type { Account } from "@/api/accounts"
 import { commitImport, previewImport, type ImportReport } from "@/api/imports"
 import { formatMoney } from "@/api/money"
+import { setOverride } from "@/api/overrides"
 import { transactionTypeLabels } from "@/api/transactions"
 import { EmptyState } from "@/components/empty-state"
+import { RawRowsTable } from "@/components/raw-rows-table"
+import { TypePicker, type OverrideType } from "@/components/type-picker"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -141,6 +144,17 @@ function ImportFlow({ accounts }: { accounts: Account[] }) {
         <ReportCard
           title="Preview"
           report={step.report}
+          onAssign={(fingerprints, type) => {
+            const { path } = step
+            return run("Assigning type…", async () => {
+              await setOverride(accountId, fingerprints, type)
+              return {
+                kind: "preview",
+                path,
+                report: await previewImport(accountId, path),
+              }
+            })
+          }}
           action={
             <div className="flex gap-2">
               <Button
@@ -187,10 +201,13 @@ function ReportCard({
   title,
   report,
   action,
+  onAssign,
 }: {
   title: ReactNode
   report: ImportReport
   action: ReactNode
+  /** Set during preview: assigns an Override to an Unclassified Transaction's rows. */
+  onAssign?: (fingerprints: string[], type: OverrideType) => Promise<void>
 }) {
   return (
     <Card>
@@ -235,21 +252,49 @@ function ReportCard({
             </h3>
             <p className="mb-2 text-muted-foreground">
               Rows Spectra does not understand yet. They are kept, never
-              dropped, and can be assigned a type later.
+              dropped.{" "}
+              {onAssign
+                ? "Assign a type now if you know it, or import anyway and review them later under Transactions."
+                : "Review them under Transactions."}
             </p>
-            <ul className="max-h-64 divide-y overflow-y-auto rounded-lg border">
-              {report.unclassified.map((row, i) => (
-                <li key={i} className="flex gap-3 px-3 py-1.5">
-                  <span className="tabular-nums">{row.date}</span>
-                  <span className="flex-1 truncate">
-                    {row.instrument ? `${row.instrument.name}: ` : ""}
-                    {row.description}
-                  </span>
-                  <span className="tabular-nums">
-                    {row.amount ? formatMoney(row.amount) : ""}
-                  </span>
-                </li>
-              ))}
+            <ul className="flex max-h-[32rem] flex-col gap-3 overflow-y-auto">
+              {report.unclassified.map((transaction) => {
+                const fingerprints = transaction.rows.map((r) => r.fingerprint)
+                return (
+                  <li
+                    key={fingerprints.join()}
+                    className="flex flex-col gap-2 rounded-lg border p-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="tabular-nums">{transaction.date}</span>
+                      <span className="flex-1 truncate">
+                        {transaction.instrument
+                          ? `${transaction.instrument.name}: `
+                          : ""}
+                        {transaction.description}
+                      </span>
+                      <span className="tabular-nums">
+                        {transaction.amount
+                          ? formatMoney(transaction.amount)
+                          : ""}
+                      </span>
+                      {onAssign ? (
+                        <TypePicker
+                          value={null}
+                          onChange={(type) => void onAssign(fingerprints, type)}
+                        />
+                      ) : null}
+                    </div>
+                    <RawRowsTable
+                      columns={report.columns}
+                      rows={transaction.rows.map((r) => ({
+                        key: r.fingerprint,
+                        cells: r.cells,
+                      }))}
+                    />
+                  </li>
+                )
+              })}
             </ul>
           </div>
         ) : null}

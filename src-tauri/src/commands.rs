@@ -6,8 +6,8 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use spectra_core::{
-    Account, AccountId, ImportFile, ImportId, ImportReport, ImportSummary, Spectra, Transaction,
-    TransactionQuery,
+    Account, AccountId, ImportFile, ImportId, ImportReport, ImportSummary, RawRow, RawRowId,
+    Spectra, Transaction, TransactionQuery, TransactionType,
 };
 use tauri::State;
 
@@ -143,4 +143,36 @@ pub fn delete_import(core: State<'_, Core>, id: ImportId) -> CommandResult<()> {
 #[tauri::command]
 pub fn delete_account(core: State<'_, Core>, id: AccountId) -> CommandResult<()> {
     core.with(|s| s.delete_account(id))
+}
+
+#[tauri::command]
+pub fn raw_rows(core: State<'_, Core>, ids: Vec<RawRowId>) -> CommandResult<Vec<RawRow>> {
+    core.with(|s| s.raw_rows(&ids))
+}
+
+#[tauri::command]
+pub fn review_list(
+    core: State<'_, Core>,
+    account_id: Option<AccountId>,
+) -> CommandResult<Vec<RawRow>> {
+    core.with(|s| s.review_list(account_id))
+}
+
+#[tauri::command]
+pub fn set_override(
+    core: State<'_, Core>,
+    account_id: AccountId,
+    fingerprints: Vec<String>,
+    transaction_type: TransactionType,
+) -> CommandResult<()> {
+    core.with(|s| s.set_override(account_id, &fingerprints, transaction_type))
+}
+
+#[tauri::command]
+pub fn clear_override(
+    core: State<'_, Core>,
+    account_id: AccountId,
+    fingerprints: Vec<String>,
+) -> CommandResult<()> {
+    core.with(|s| s.clear_override(account_id, &fingerprints))
 }

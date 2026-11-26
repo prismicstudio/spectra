@@ -10,6 +10,8 @@ export const ImportReportSchema = z.object({
   broker: z.string(),
   exportKind: z.string(),
   fileName: z.string(),
+  /** Display names of `cells` in `unclassified[].rows`. */
+  columns: z.array(z.string()),
   totalRows: z.number().int(),
   newRows: z.number().int(),
   duplicateRows: z.number().int(),
@@ -24,6 +26,13 @@ export const ImportReportSchema = z.object({
       instrument: InstrumentRefSchema.nullable(),
       amount: MoneySchema.nullable(),
       description: z.string(),
+      rows: z.array(
+        z.object({
+          fingerprint: z.string(),
+          cells: z.array(z.string()),
+          overrideType: TransactionTypeSchema.nullable(),
+        })
+      ),
     })
   ),
   warnings: z.array(z.string()),
