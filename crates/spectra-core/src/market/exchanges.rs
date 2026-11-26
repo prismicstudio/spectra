@@ -1,5 +1,6 @@
 //! The exchanges Spectra can price, keyed by OpenFIGI exchange code, with
-//! the Yahoo symbol suffix and the venue's home currency.
+//! the Yahoo symbol suffix, the EODHD exchange code and the venue's home
+//! currency.
 //!
 //! OpenFIGI's mapping results carry no currency, so a Listing's currency
 //! starts as the venue's home currency from this table, or unknown where a
@@ -13,45 +14,55 @@ pub(crate) struct Exchange {
     pub code: &'static str,
     /// Appended to the ticker to form the Yahoo symbol.
     pub yahoo_suffix: &'static str,
+    /// EODHD exchange code (`{TICKER}.{CODE}`). `LSE`, `XETRA`, `PA` and `US`
+    /// are documented by EODHD; the others follow its exchange list.
+    pub eodhd: &'static str,
     pub currency: Option<&'static str>,
 }
 
-const fn venue(code: &'static str, yahoo_suffix: &'static str, currency: &'static str) -> Exchange {
+const fn venue(
+    code: &'static str,
+    yahoo_suffix: &'static str,
+    eodhd: &'static str,
+    currency: &'static str,
+) -> Exchange {
     Exchange {
         code,
         yahoo_suffix,
+        eodhd,
         currency: Some(currency),
     }
 }
 
-const fn multi(code: &'static str, yahoo_suffix: &'static str) -> Exchange {
+const fn multi(code: &'static str, yahoo_suffix: &'static str, eodhd: &'static str) -> Exchange {
     Exchange {
         code,
         yahoo_suffix,
+        eodhd,
         currency: None,
     }
 }
 
 pub(crate) const EXCHANGES: &[Exchange] = &[
-    venue("US", "", "USD"),
-    venue("NA", ".AS", "EUR"),
-    venue("GY", ".DE", "EUR"),
-    venue("GR", ".DE", "EUR"),
-    venue("FP", ".PA", "EUR"),
-    venue("BB", ".BR", "EUR"),
-    venue("IM", ".MI", "EUR"),
-    venue("SM", ".MC", "EUR"),
-    venue("ID", ".IR", "EUR"),
-    venue("PL", ".LS", "EUR"),
-    venue("AV", ".VI", "EUR"),
-    venue("FH", ".HE", "EUR"),
-    venue("SS", ".ST", "SEK"),
-    venue("DC", ".CO", "DKK"),
-    venue("NO", ".OL", "NOK"),
-    venue("CN", ".TO", "CAD"),
-    multi("LN", ".L"),
-    multi("SE", ".SW"),
-    multi("SW", ".SW"),
+    venue("US", "", "US", "USD"),
+    venue("NA", ".AS", "AS", "EUR"),
+    venue("GY", ".DE", "XETRA", "EUR"),
+    venue("GR", ".DE", "XETRA", "EUR"),
+    venue("FP", ".PA", "PA", "EUR"),
+    venue("BB", ".BR", "BR", "EUR"),
+    venue("IM", ".MI", "MI", "EUR"),
+    venue("SM", ".MC", "MC", "EUR"),
+    venue("ID", ".IR", "IR", "EUR"),
+    venue("PL", ".LS", "LS", "EUR"),
+    venue("AV", ".VI", "VI", "EUR"),
+    venue("FH", ".HE", "HE", "EUR"),
+    venue("SS", ".ST", "ST", "SEK"),
+    venue("DC", ".CO", "CO", "DKK"),
+    venue("NO", ".OL", "OL", "NOK"),
+    venue("CN", ".TO", "TO", "CAD"),
+    multi("LN", ".L", "LSE"),
+    multi("SE", ".SW", "SW"),
+    multi("SW", ".SW", "SW"),
 ];
 
 pub(crate) fn exchange(code: &str) -> Option<&'static Exchange> {
@@ -95,5 +106,21 @@ pub(crate) fn yahoo_symbol(exchange_code: &str, ticker: &str) -> Option<String> 
     Some(format!(
         "{}{suffix}",
         ticker.trim().replace(['/', ' '], "-")
+    ))
+}
+
+/// EODHD symbol and currency for a Listing, e.g. `IWDA` on `NA` →
+/// (`IWDA.AS`, EUR). `None` for an exchange without a single home currency
+/// (EODHD's EOD rows carry no currency) or one Spectra cannot price.
+pub(crate) fn eodhd_symbol(exchange_code: &str, ticker: &str) -> Option<(String, Currency)> {
+    let exchange = exchange(exchange_code)?;
+    let currency = Currency::new(exchange.currency?).ok()?;
+    Some((
+        format!(
+            "{}.{}",
+            ticker.trim().replace(['/', ' '], "-"),
+            exchange.eodhd
+        ),
+        currency,
     ))
 }

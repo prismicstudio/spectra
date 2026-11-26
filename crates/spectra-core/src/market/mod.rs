@@ -9,6 +9,7 @@
 //! SQLite with its source and fetch time.
 
 mod chain;
+mod eodhd;
 mod exchanges;
 pub mod fake;
 pub mod http;
@@ -16,6 +17,7 @@ mod listings;
 mod openfigi;
 mod rate_limit;
 mod refresh;
+mod settings;
 mod valuation;
 mod yahoo;
 
@@ -27,10 +29,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Currency, Decimal};
 
+pub use eodhd::Eodhd;
 pub use http::{HttpClient, HttpRequest, HttpResponse, Method, TransportError, UreqClient};
 pub use listings::{Listing, ListingId};
 pub use openfigi::OpenFigi;
 pub use refresh::{RefreshFailure, RefreshReport, RefreshRequest};
+pub use settings::{MarketSettings, PriceProviderOrder};
 pub use valuation::{PriceQuote, Valuation};
 pub use yahoo::Yahoo;
 

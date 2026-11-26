@@ -43,6 +43,14 @@ impl<T: ?Sized> Chain<T> {
             .filter(|s| !s.disabled.load(Ordering::Relaxed))
     }
 
+    /// Sources disabled this session after an authentication failure.
+    pub fn disabled(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.slots
+            .iter()
+            .filter(|s| s.disabled.load(Ordering::Relaxed))
+            .map(|s| s.source)
+    }
+
     /// Asks each enabled provider in turn until one answers. On failure,
     /// returns every provider's error.
     pub fn first<R>(

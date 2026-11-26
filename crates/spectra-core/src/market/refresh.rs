@@ -50,6 +50,9 @@ pub struct RefreshReport {
     /// Daily closes added.
     pub prices_added: usize,
     pub failures: Vec<RefreshFailure>,
+    /// Providers that rejected their key and are skipped for the rest of
+    /// the session (e.g. `EODHD`); a fallback answered instead.
+    pub disabled_sources: Vec<String>,
 }
 
 /// A provider failure; the last known data stays in use.
@@ -184,6 +187,7 @@ impl Spectra {
         let mut report = RefreshReport {
             skipped: fetched.skipped,
             failures: fetched.failures,
+            disabled_sources: fetched.disabled_sources,
             ..RefreshReport::default()
         };
         if fetched.skipped {
@@ -364,6 +368,7 @@ pub(crate) struct Fetched {
     choices: Vec<(String, String, String)>,
     prices: Vec<PriceFetch>,
     failures: Vec<RefreshFailure>,
+    disabled_sources: Vec<String>,
 }
 
 fn describe(errors: &[(&'static str, ProviderError)]) -> (String, String) {
@@ -391,6 +396,7 @@ impl Plan {
             choices: Vec::new(),
             prices: Vec::new(),
             failures: Vec::new(),
+            disabled_sources: Vec::new(),
         };
         if self.skipped {
             return fetched;
@@ -462,6 +468,12 @@ impl Plan {
                 result,
             });
         }
+        fetched.disabled_sources = providers
+            .resolvers
+            .disabled()
+            .chain(providers.prices.disabled())
+            .map(String::from)
+            .collect();
         fetched
     }
 }
