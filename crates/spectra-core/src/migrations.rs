@@ -20,11 +20,18 @@ pub struct Migration {
 pub const CORE_NAMESPACE: &str = "core";
 
 /// The core schema, in order.
-pub const CORE: &[Migration] = &[Migration {
-    version: 1,
-    name: "accounts",
-    sql: include_str!("../migrations/0001_accounts.sql"),
-}];
+pub const CORE: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "accounts",
+        sql: include_str!("../migrations/0001_accounts.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "imports",
+        sql: include_str!("../migrations/0002_imports.sql"),
+    },
+];
 
 /// Applies every migration of `namespace` that has not been applied yet.
 /// Each migration runs in its own transaction, so a failure leaves the

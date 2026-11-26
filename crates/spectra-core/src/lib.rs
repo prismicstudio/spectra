@@ -5,18 +5,30 @@
 //! models. This crate has no Tauri dependency (ADR 0001).
 
 mod accounts;
+pub mod adapter;
+mod brokers;
 mod error;
+mod import;
 pub mod migrations;
 mod money;
+mod transactions;
 
 use std::path::Path;
 
 use rusqlite::Connection;
 
 pub use accounts::{Account, AccountId};
+pub use chrono::NaiveDate;
 pub use error::{Error, Result};
+pub use import::{
+    ImportFile, ImportId, ImportReport, ImportSummary, RawRow, ReportTransaction, TypeCount,
+};
 pub use money::{Currency, Money};
 pub use rust_decimal::Decimal;
+pub use transactions::{
+    DerivedTransaction, InstrumentRef, RawRowId, Transaction, TransactionDetails, TransactionId,
+    TransactionQuery, TransactionType,
+};
 
 /// The core facade: the single entry point for every domain operation.
 pub struct Spectra {
