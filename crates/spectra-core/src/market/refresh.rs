@@ -12,9 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::listings::{Candidate, choose};
 use super::{ListingCandidate, ListingRef, PriceSeries, ProviderError, Providers, now_utc};
-use crate::{
-    Currency, HoldingQuery, Result, Spectra, TransactionDetails, TransactionQuery, TransactionType,
-};
+use crate::{Currency, HoldingQuery, Result, Spectra, TransactionQuery, TransactionType};
 
 const REFRESHED_ON: &str = "prices_refreshed_on";
 
@@ -114,33 +112,35 @@ impl Spectra {
             return Ok(plan);
         }
 
-        // First Trade date and latest Trade currency per ISIN.
+        // First Trade date per ISIN; a Holding's history includes the
+        // ISINs it had before ISIN changes.
         let trades = self.list_transactions(&TransactionQuery {
             types: vec![TransactionType::Buy, TransactionType::Sell],
             ..TransactionQuery::default()
         })?;
-        let mut traded: BTreeMap<String, (NaiveDate, Option<(chrono::NaiveDateTime, Currency)>)> =
-            BTreeMap::new();
+        let mut first_trades: BTreeMap<String, NaiveDate> = BTreeMap::new();
         for t in trades {
-            let (Some(instrument), TransactionDetails::Trade(trade)) = (&t.instrument, &t.details)
+            if let Some(instrument) = &t.instrument {
+                let first = first_trades
+                    .entry(instrument.isin.clone())
+                    .or_insert(t.date);
+                *first = (*first).min(t.date);
+            }
+        }
+        let holdings = self.list_holdings(&HoldingQuery {
+            account: None,
+            include_closed: true,
+        })?;
+
+        for holding in holdings {
+            let isin = holding.instrument.isin;
+            let Some(first_trade) = std::iter::once(&isin)
+                .chain(&holding.previous_isins)
+                .filter_map(|i| first_trades.get(i).copied())
+                .min()
             else {
                 continue;
             };
-            let entry = traded
-                .entry(instrument.isin.clone())
-                .or_insert((t.date, None));
-            entry.0 = entry.0.min(t.date);
-            if entry.1.is_none_or(|(at, _)| trade.executed_at >= at) {
-                entry.1 = Some((trade.executed_at, trade.gross.currency));
-            }
-        }
-        let open: Vec<String> = self
-            .list_holdings(&HoldingQuery::default())?
-            .into_iter()
-            .map(|h| h.instrument.isin)
-            .collect();
-
-        for (isin, (first_trade, latest)) in traded {
             let resolved: Option<Option<i64>> = self
                 .conn
                 .query_row(
@@ -168,9 +168,9 @@ impl Spectra {
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             plan.instruments.push(Planned {
-                open: open.contains(&isin),
+                open: !holding.closed,
                 isin,
-                trade_currency: latest.map(|(_, c)| c),
+                trade_currency: holding.trading.map(|t| t.average_cost.currency),
                 first_trade,
                 resolved: resolved.is_some(),
                 override_id: resolved.flatten(),

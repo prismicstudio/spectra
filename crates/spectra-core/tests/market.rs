@@ -600,3 +600,40 @@ fn delete_all_data_clears_market_data() {
     w.spectra.delete_all_data().unwrap();
     assert!(w.spectra.listings(ACME).unwrap().is_empty());
 }
+
+#[test]
+fn after_an_isin_change_the_new_isin_is_resolved_and_priced_from_the_first_trade() {
+    const NEWCO: &str = "NL0000000057";
+    let w = world();
+    w.resolver
+        .set(NEWCO, Ok(vec![listing("NA", "ACMG", Some("EUR"))]));
+    w.prices
+        .close("NA", "ACMG", "EUR", date("2026-11-25"), "60");
+    let change = |product: &str, description: &str, amount: &str| {
+        format!(
+            "05-11-2026,07:30,05-11-2026,{product},\"{description}\",,EUR,\"{amount}\",EUR,\"0,00\","
+        )
+    };
+    import(
+        &w.spectra,
+        w.account,
+        &[vec![
+            change(
+                &format!("ACME HOLDING NV,{ACME}"),
+                "ISIN CHANGE: Sell 10 ACME HOLDING NV@45,5 EUR",
+                "455,00",
+            ),
+            change(
+                &format!("ACME GROUP NV,{NEWCO}"),
+                "ISIN CHANGE: Buy 10 ACME GROUP NV@45,5 EUR",
+                "-455,00",
+            ),
+        ]],
+    );
+
+    refresh(&w.spectra, "2026-11-26", false);
+    assert_eq!(w.resolver.calls(), [vec![NEWCO.to_string()]]);
+    assert_eq!(w.prices.calls()[0].1, date("2026-11-02"));
+    let v = holding(&w.spectra, NEWCO).valuation.unwrap();
+    assert_eq!(v.market_value, money("600", "EUR"));
+}
