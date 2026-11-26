@@ -1,0 +1,64 @@
+import { z } from "zod"
+
+import { MoneySchema } from "@/api/money"
+import { command } from "@/lib/ipc"
+
+/** Mirrors `spectra_core::TransactionType`. */
+export const TransactionTypeSchema = z.enum([
+  "buy",
+  "sell",
+  "dividend",
+  "dividendTax",
+  "fee",
+  "deposit",
+  "withdrawal",
+  "interest",
+  "fxConversion",
+  "corporateAction",
+  "internal",
+  "unclassified",
+])
+
+export type TransactionType = z.infer<typeof TransactionTypeSchema>
+
+export const transactionTypeLabels: Record<TransactionType, string> = {
+  buy: "Buy",
+  sell: "Sell",
+  dividend: "Dividend",
+  dividendTax: "Dividend Tax",
+  fee: "Fee",
+  deposit: "Deposit",
+  withdrawal: "Withdrawal",
+  interest: "Interest",
+  fxConversion: "FX Conversion",
+  corporateAction: "Corporate Action",
+  internal: "Internal",
+  unclassified: "Unclassified",
+}
+
+export const InstrumentRefSchema = z.object({
+  isin: z.string(),
+  name: z.string(),
+})
+
+export const TransactionSchema = z.object({
+  id: z.number().int(),
+  accountId: z.number().int(),
+  date: z.string(),
+  transactionType: TransactionTypeSchema,
+  instrument: InstrumentRefSchema.nullable(),
+  amount: MoneySchema.nullable(),
+  description: z.string(),
+  details: z.object({ kind: z.string() }).loose(),
+  rawRowIds: z.array(z.number().int()),
+})
+
+export type Transaction = z.infer<typeof TransactionSchema>
+
+export interface TransactionQuery {
+  account?: number
+}
+
+export function listTransactions(query: TransactionQuery = {}) {
+  return command("list_transactions", z.array(TransactionSchema), { query })
+}

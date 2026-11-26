@@ -60,6 +60,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(external_navigation_plugin())
         .setup(|app| {
             app.manage(open_core(app)?);
@@ -69,6 +70,10 @@ pub fn run() {
             commands::list_accounts,
             commands::create_account,
             commands::rename_account,
+            commands::preview_import,
+            commands::commit_import,
+            commands::list_imports,
+            commands::list_transactions,
         ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {

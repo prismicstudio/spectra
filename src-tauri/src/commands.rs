@@ -1,10 +1,14 @@
 //! Tauri commands. Each one is a one-line delegation to the [`Spectra`] facade;
 //! no domain logic lives here (ADR 0001).
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::Serialize;
-use spectra_core::{Account, AccountId, Spectra};
+use spectra_core::{
+    Account, AccountId, ImportFile, ImportReport, ImportSummary, Spectra, Transaction,
+    TransactionQuery,
+};
 use tauri::State;
 
 /// The facade, shared between commands. rusqlite connections are not `Sync`,
@@ -71,4 +75,35 @@ pub fn rename_account(
     name: String,
 ) -> CommandResult<Account> {
     core.with(|s| s.rename_account(id, &name))
+}
+
+#[tauri::command]
+pub fn preview_import(
+    core: State<'_, Core>,
+    account_id: AccountId,
+    path: PathBuf,
+) -> CommandResult<ImportReport> {
+    core.with(|s| s.preview_import(account_id, &ImportFile::read(&path)?))
+}
+
+#[tauri::command]
+pub fn commit_import(
+    core: State<'_, Core>,
+    account_id: AccountId,
+    path: PathBuf,
+) -> CommandResult<ImportReport> {
+    core.with(|s| s.commit_import(account_id, &ImportFile::read(&path)?))
+}
+
+#[tauri::command]
+pub fn list_imports(core: State<'_, Core>) -> CommandResult<Vec<ImportSummary>> {
+    core.with(|s| s.list_imports())
+}
+
+#[tauri::command]
+pub fn list_transactions(
+    core: State<'_, Core>,
+    query: TransactionQuery,
+) -> CommandResult<Vec<Transaction>> {
+    core.with(|s| s.list_transactions(&query))
 }

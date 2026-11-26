@@ -1,0 +1,57 @@
+import { z } from "zod"
+
+import type { Account } from "@/api/accounts"
+import { MoneySchema } from "@/api/money"
+import { InstrumentRefSchema, TransactionTypeSchema } from "@/api/transactions"
+import { command } from "@/lib/ipc"
+
+export const ImportReportSchema = z.object({
+  importId: z.number().int().nullable(),
+  broker: z.string(),
+  exportKind: z.string(),
+  fileName: z.string(),
+  totalRows: z.number().int(),
+  newRows: z.number().int(),
+  duplicateRows: z.number().int(),
+  firstDate: z.string().nullable(),
+  lastDate: z.string().nullable(),
+  rowsByType: z.array(
+    z.object({ transactionType: TransactionTypeSchema, rows: z.number().int() })
+  ),
+  unclassified: z.array(
+    z.object({
+      date: z.string(),
+      instrument: InstrumentRefSchema.nullable(),
+      amount: MoneySchema.nullable(),
+      description: z.string(),
+    })
+  ),
+  warnings: z.array(z.string()),
+})
+
+export type ImportReport = z.infer<typeof ImportReportSchema>
+
+export const ImportSummarySchema = z.object({
+  id: z.number().int(),
+  accountId: z.number().int(),
+  broker: z.string(),
+  exportKind: z.string(),
+  fileName: z.string(),
+  importedAt: z.string(),
+  newRows: z.number().int(),
+})
+
+export type ImportSummary = z.infer<typeof ImportSummarySchema>
+
+/** What importing the file at `path` would do. Writes nothing. */
+export function previewImport(accountId: Account["id"], path: string) {
+  return command("preview_import", ImportReportSchema, { accountId, path })
+}
+
+export function commitImport(accountId: Account["id"], path: string) {
+  return command("commit_import", ImportReportSchema, { accountId, path })
+}
+
+export function listImports() {
+  return command("list_imports", z.array(ImportSummarySchema))
+}
