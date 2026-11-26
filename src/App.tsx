@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react"
+import { useEffect, type CSSProperties } from "react"
 import { HashRouter, Navigate, Outlet, Route, Routes } from "react-router"
 
 import { createRegistry, type Registry, type Screen } from "@/app/registry"
@@ -6,11 +6,13 @@ import { AppSidebar } from "@/components/app-sidebar"
 import { SiteHeader } from "@/components/site-header"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { startAutoRefresh } from "@/hooks/use-market-data"
 import { coreScreens } from "@/screens"
 
 const registry = createRegistry(coreScreens)
 
 export default function App() {
+  useEffect(startAutoRefresh, [])
   return (
     <TooltipProvider>
       <HashRouter>

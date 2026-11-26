@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::Serialize;
+use spectra_core::market::{RefreshReport, RefreshRequest};
 use spectra_core::{
     Account, AccountId, DividendQuery, DividendSummary, Holding, HoldingQuery, ImportFile,
     ImportId, ImportReport, ImportSummary, RawRow, RawRowId, Spectra, Transaction,
@@ -189,4 +190,10 @@ pub fn dividend_summary(
 #[tauri::command]
 pub fn list_holdings(core: State<'_, Core>, query: HoldingQuery) -> CommandResult<Vec<Holding>> {
     core.with(|s| s.list_holdings(&query))
+}
+
+/// Runs off the main thread; the database lock is released while fetching.
+#[tauri::command(async)]
+pub fn refresh_market_data(core: State<'_, Core>, force: bool) -> CommandResult<RefreshReport> {
+    Spectra::refresh_shared(&core.0, &RefreshRequest::now(force)).map_err(CommandError::from)
 }

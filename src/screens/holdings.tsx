@@ -1,13 +1,15 @@
-import { TriangleAlertIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Link } from "react-router"
+import { RefreshCwIcon, TriangleAlertIcon } from "lucide-react"
 
 import type { Account } from "@/api/accounts"
 import { listHoldings, type Holding } from "@/api/holdings"
+import type { Valuation } from "@/api/market"
 import { formatMoney, type Money } from "@/api/money"
 import { RequiresImports } from "@/components/requires-imports"
 import { SortableHead, useSorted } from "@/components/sortable-head"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import {
@@ -25,6 +27,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { useAccounts } from "@/hooks/use-accounts"
+import { refresh, useMarketData } from "@/hooks/use-market-data"
 import { cn } from "@/lib/utils"
 
 export function HoldingsScreen() {
@@ -43,6 +46,7 @@ function HoldingsView() {
   const [includeClosed, setIncludeClosed] = useState(false)
   const [holdings, setHoldings] = useState<Holding[]>()
   const [loadError, setLoadError] = useState<Error>()
+  const market = useMarketData()
 
   useEffect(() => {
     let cancelled = false
@@ -60,7 +64,7 @@ function HoldingsView() {
     return () => {
       cancelled = true
     }
-  }, [scope, includeClosed])
+  }, [scope, includeClosed, market.version])
 
   const { sorted, sort, toggle } = useSorted(
     holdings,
@@ -70,6 +74,10 @@ function HoldingsView() {
       averageCost: (h) => amount(h.base?.averageCost),
       costValue: (h) => amount(h.base?.costValue),
       realizedPl: (h) => amount(h.base?.realizedPl),
+      price: (h) => amount(h.valuation?.price.close),
+      marketValue: (h) => amount(h.valuation?.marketValue),
+      unrealizedPl: (h) => amount(h.valuation?.unrealizedPl ?? undefined),
+      weight: (h) => numeric(h.valuation?.weight),
     },
     { key: "instrument", direction: "asc" }
   )
@@ -85,6 +93,20 @@ function HoldingsView() {
           />
           Show closed positions
         </Label>
+        <div className="ml-auto flex items-center gap-3">
+          <MarketStatus />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={market.refreshing}
+            onClick={() => void refresh(true)}
+          >
+            <RefreshCwIcon
+              className={cn(market.refreshing && "animate-spin")}
+            />
+            {market.refreshing ? "Refreshing…" : "Refresh prices"}
+          </Button>
+        </div>
       </div>
       {loadError ? (
         <p className="text-sm text-destructive">
@@ -123,6 +145,38 @@ function HoldingsView() {
                   Cost value
                 </SortableHead>
                 <SortableHead
+                  column="price"
+                  sort={sort}
+                  onSort={toggle}
+                  className="text-right"
+                >
+                  Price
+                </SortableHead>
+                <SortableHead
+                  column="marketValue"
+                  sort={sort}
+                  onSort={toggle}
+                  className="text-right"
+                >
+                  Market value
+                </SortableHead>
+                <SortableHead
+                  column="unrealizedPl"
+                  sort={sort}
+                  onSort={toggle}
+                  className="text-right"
+                >
+                  Unrealized P/L
+                </SortableHead>
+                <SortableHead
+                  column="weight"
+                  sort={sort}
+                  onSort={toggle}
+                  className="text-right"
+                >
+                  Weight
+                </SortableHead>
+                <SortableHead
                   column="realizedPl"
                   sort={sort}
                   onSort={toggle}
@@ -136,7 +190,7 @@ function HoldingsView() {
               {sorted.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={5}
+                    colSpan={9}
                     className="py-8 text-center text-muted-foreground"
                   >
                     No open positions.
@@ -208,6 +262,16 @@ function HoldingRow({ holding }: { holding: Holding }) {
         value={base?.costValue}
         secondary={showTrading ? trading.costValue : undefined}
       />
+      <PriceCell valuation={holding.valuation} />
+      <MoneyCell value={holding.valuation?.marketValue} />
+      <MoneyCell
+        value={holding.valuation?.unrealizedPl ?? undefined}
+        secondaryText={percent(holding.valuation?.unrealizedPlPct)}
+        signed
+      />
+      <TableCell className="text-right tabular-nums">
+        {percent(holding.valuation?.weight) ?? "—"}
+      </TableCell>
       <MoneyCell
         value={base?.realizedPl}
         secondary={showTrading ? trading.realizedPl : undefined}
@@ -220,10 +284,12 @@ function HoldingRow({ holding }: { holding: Holding }) {
 function MoneyCell({
   value,
   secondary,
+  secondaryText,
   signed = false,
 }: {
   value?: Money
   secondary?: Money
+  secondaryText?: string
   signed?: boolean
 }) {
   const tone =
@@ -238,9 +304,9 @@ function MoneyCell({
     <TableCell className="text-right tabular-nums">
       <div className="flex flex-col">
         <span className={tone}>{value ? formatMoney(value) : "—"}</span>
-        {secondary ? (
+        {secondary || secondaryText ? (
           <span className="text-xs text-muted-foreground">
-            {formatMoney(secondary)}
+            {secondary ? formatMoney(secondary) : secondaryText}
           </span>
         ) : null}
       </div>
@@ -286,4 +352,76 @@ function ScopeSelect({
 
 function amount(money?: Money) {
   return money ? Number(money.amount) : undefined
+}
+
+function numeric(value?: string | null) {
+  return value == null ? undefined : Number(value)
+}
+
+function percent(value?: string | null) {
+  return value == null ? undefined : `${value}%`
+}
+
+const updatedFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+})
+
+/** Latest close of the chosen Listing, with "updated · source". */
+function PriceCell({ valuation }: { valuation?: Valuation | null }) {
+  if (!valuation) {
+    return <TableCell className="text-right text-muted-foreground">—</TableCell>
+  }
+  const { price } = valuation
+  const updated = updatedFormat.format(new Date(price.fetchedAt))
+  return (
+    <TableCell className="text-right tabular-nums">
+      <div
+        className="flex flex-col"
+        title={`Close of ${price.date} on ${valuation.ticker} (${valuation.exchange})`}
+      >
+        <span className="inline-flex items-center justify-end gap-1">
+          {price.stale ? (
+            <TriangleAlertIcon
+              className="size-3.5 text-amber-500"
+              aria-label="Stale price"
+            >
+              <title>
+                The last refresh could not update this price; showing the last
+                known close.
+              </title>
+            </TriangleAlertIcon>
+          ) : null}
+          {formatMoney(price.close)}
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {updated} · {price.source}
+        </span>
+      </div>
+    </TableCell>
+  )
+}
+
+/** Outcome of the latest market-data refresh. */
+function MarketStatus() {
+  const { report, error } = useMarketData()
+  if (error) {
+    return (
+      <span className="text-xs text-destructive">
+        Refresh failed: {error.message}
+      </span>
+    )
+  }
+  if (!report || report.failures.length === 0) return null
+  return (
+    <span
+      className="inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400"
+      title={report.failures
+        .map((f) => `${f.subject} — ${f.message}`)
+        .join("\n")}
+    >
+      <TriangleAlertIcon className="size-3.5" />
+      {report.failures.length} could not be updated; showing last known prices
+    </span>
+  )
 }

@@ -1,6 +1,9 @@
 mod commands;
 
+use std::sync::Arc;
+
 use spectra_core::Spectra;
+use spectra_core::market::{Providers, UreqClient};
 use tauri::Manager;
 use tauri::webview::PageLoadEvent;
 use tauri_plugin_log::{Target, TargetKind};
@@ -44,7 +47,8 @@ fn open_core(app: &tauri::App) -> Result<Core, Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(DATABASE_FILE);
     log::info!("opening database at {}", path.display());
-    Ok(Core::new(Spectra::open(path)?))
+    let providers = Providers::keyless(Arc::new(UreqClient::default()));
+    Ok(Core::new(Spectra::open(path)?.with_providers(providers)))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -86,6 +90,7 @@ pub fn run() {
             commands::clear_override,
             commands::dividend_summary,
             commands::list_holdings,
+            commands::refresh_market_data,
         ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {

@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { ValuationSchema } from "@/api/market"
 import { MoneySchema } from "@/api/money"
 import { InstrumentRefSchema } from "@/api/transactions"
 import { command } from "@/lib/ipc"
@@ -25,6 +26,7 @@ export const HoldingSchema = z.object({
   quantityWarning: z.boolean(),
   /** ISINs this Holding had before ISIN changes, oldest first. */
   previousIsins: z.array(z.string()),
+  valuation: ValuationSchema.nullable(),
 })
 
 export type Holding = z.infer<typeof HoldingSchema>
