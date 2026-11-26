@@ -29,8 +29,8 @@ pub use import::{
 pub use money::{Currency, Money};
 pub use rust_decimal::Decimal;
 pub use transactions::{
-    DerivedTransaction, InstrumentRef, RawRowId, Transaction, TransactionDetails, TransactionId,
-    TransactionQuery, TransactionType,
+    DerivedTransaction, Dividend, FxConversion, InstrumentRef, RawRowId, Transaction,
+    TransactionDetails, TransactionId, TransactionQuery, TransactionType,
 };
 
 /// The core facade: the single entry point for every domain operation.

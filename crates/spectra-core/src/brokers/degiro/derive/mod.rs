@@ -10,6 +10,8 @@
 //! module here with `pub(super) fn group(pool: &mut Pool)` and add it to
 //! [`GROUPING_RULES`] at the right position. Earlier rules get first pick.
 
+mod dividend;
+mod fx_conversion;
 mod internal;
 mod overridden;
 mod single_row;
@@ -33,6 +35,10 @@ const GROUPING_RULES: &[GroupingRule] = &[
     overridden::group,
     withdrawal::group,
     internal::group,
+    // Trades take FX pairs with an Order Id; Dividends the automatic ones
+    // that settle them; the rest are FX Conversions.
+    dividend::group,
+    fx_conversion::group,
 ];
 
 pub(super) fn derive(rows: &[AdapterRow<'_>]) -> Result<Vec<DerivedTransaction>> {

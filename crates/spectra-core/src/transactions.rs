@@ -112,6 +112,34 @@ pub enum TransactionDetails {
     /// Nothing beyond date, amount and Instrument.
     #[default]
     None,
+    Dividend(Dividend),
+    FxConversion(FxConversion),
+}
+
+/// An exchange of one currency for another outside any Trade or Dividend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FxConversion {
+    /// What left the Account; positive.
+    pub sold: Money,
+    pub bought: Money,
+    /// As the broker quotes it: units of the foreign currency per base unit.
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub rate: Option<Decimal>,
+}
+
+/// A Dividend: Gross Dividend, Withholding Tax and Net Dividend in the
+/// currency it was paid in, plus the Net Dividend as settled into another
+/// currency when the broker converted it automatically.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Dividend {
+    pub gross: Money,
+    /// Withheld at source; positive, in the dividend's currency.
+    pub withholding_tax: Money,
+    pub net: Money,
+    /// The Net Dividend after automatic conversion (e.g. USD to EUR).
+    pub settled: Option<Money>,
 }
 
 /// View model of a Transaction.
