@@ -3,7 +3,12 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
+  "packageManager": "bun@1.4.5",
+  "engines": {
+    "bun": ">=1.4.5"
+  },
   "scripts": {
+    "preinstall": "node scripts/ensure-bun.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
