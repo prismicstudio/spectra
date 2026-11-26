@@ -1,9 +1,7 @@
 //! Seam B: the Yahoo chart price provider against HTTP response fixtures.
 //!
-//! `chart-429.txt` is a recorded response. Yahoo rate-limited every request
-//! from the recording machine (HTTP 429), so the chart JSON fixtures are
-//! hand-built in the shape of the documented v8 chart response (float closes,
-//! `null` gaps, `gmtoffset`, `GBp` for London) — re-record them when possible.
+//! Fixtures are recorded responses (2026-11-16..25, headers dropped); the
+//! `null`-close case is inline because no recorded range had one.
 
 use std::sync::Arc;
 
@@ -57,20 +55,38 @@ fn daily_closes_use_the_exchange_suffix_and_local_dates() {
         .iter()
         .map(|c| (c.date.to_string(), c.close.to_string()))
         .collect();
-    // 2026-11-18 has a null close and is skipped; floats rounded to 4 dp.
+    // Float closes rounded to 4 dp.
     assert_eq!(
         closes,
         [
-            ("2026-11-16", "108.94"),
-            ("2026-11-17", "109.31"),
-            ("2026-11-19", "108.52"),
-            ("2026-11-20", "107.86"),
-            ("2026-11-23", "108.74"),
-            ("2026-11-24", "109.47"),
-            ("2026-11-25", "110.02"),
+            ("2026-11-16", "129.99"),
+            ("2026-11-17", "127.19"),
+            ("2026-11-18", "127.1"),
+            ("2026-11-19", "126.73"),
+            ("2026-11-20", "122.71"),
+            ("2026-11-23", "126.76"),
+            ("2026-11-24", "124.58"),
+            ("2026-11-25", "122.34"),
         ]
         .map(|(d, c)| (d.to_string(), c.to_string()))
     );
+}
+
+#[test]
+fn null_closes_are_skipped() {
+    let body = r#"{"chart":{"result":[{"meta":{"currency":"EUR","gmtoffset":3600},
+        "timestamp":[1794816000,1794902400],
+        "indicators":{"quote":[{"close":[null,127.19000244140625]}]}}],"error":null}}"#;
+    let http = Arc::new(RecordedHttp::new().respond(200, body));
+    let series = yahoo(&http)
+        .daily_closes(
+            &listing("NA", "IWDA"),
+            date("2026-11-16"),
+            date("2026-11-25"),
+        )
+        .unwrap();
+    assert_eq!(series.closes.len(), 1);
+    assert_eq!(series.closes[0].date, date("2026-11-17"));
 }
 
 #[test]
@@ -86,7 +102,7 @@ fn us_listings_have_no_suffix_and_dates_follow_new_york() {
     assert!(http.requests()[0].url.contains("/chart/AAPL?"));
     assert_eq!(series.currency, Currency::new("USD").unwrap());
     assert_eq!(series.closes[0].date, date("2026-11-16"));
-    assert_eq!(series.closes[0].close.to_string(), "268.56");
+    assert_eq!(series.closes[0].close.to_string(), "352.78");
 }
 
 #[test]
@@ -101,7 +117,7 @@ fn london_pence_are_converted_to_pounds() {
         .unwrap();
     assert!(http.requests()[0].url.contains("/chart/SWDA.L?"));
     assert_eq!(series.currency, Currency::new("GBP").unwrap());
-    assert_eq!(series.closes[0].close.to_string(), "87.125");
+    assert_eq!(series.closes[0].close.to_string(), "108.49");
 }
 
 #[test]
@@ -112,7 +128,7 @@ fn latest_close_is_the_most_recent_trading_day() {
         .unwrap();
     assert_eq!(currency, Currency::new("EUR").unwrap());
     assert_eq!(close.date, date("2026-11-25"));
-    assert_eq!(close.close.to_string(), "110.02");
+    assert_eq!(close.close.to_string(), "122.34");
 }
 
 #[test]
