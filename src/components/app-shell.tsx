@@ -10,11 +10,14 @@ import { cn } from "@/lib/utils"
  * one rounded, bordered sheet beside it. Navigation comes entirely from the
  * registry (ADR 0005), so Extension nav items appear without changes.
  *
+ * The window title bar is the top band of the canvas and doubles as the
+ * sidebar header: the wordmark sits in it, so the canvas runs edge to edge
+ * and the sheet starts right below it.
+ *
  * Layout vars, set on the shell root so every part lines up to them:
- * - `--titlebar-height`: the window title bar across the top. It doubles as
- *   the canvas margin above the sheet, so the sheet starts right below it.
- * - `--shell-header-height`: the sidebar header (wordmark) row and the slim
- *   screen header share this height and line up below the title bar.
+ * - `--titlebar-height`: the title bar, equal to `--shell-header-height`.
+ * - `--shell-header-height`: the slim screen header at the top of the sheet.
+ *   The first nav row sits level with it.
  * - `--shell-gap`: canvas margin right of and below the sheet.
  */
 export function AppShell({
@@ -25,11 +28,12 @@ export function AppShell({
   children: ReactNode
 }) {
   return (
-    <div className="flex h-full flex-col bg-canvas text-foreground [--shell-gap:--spacing(2)] [--shell-header-height:--spacing(12)] [--titlebar-height:--spacing(9)]">
-      <TitleBar />
+    <div className="flex h-full flex-col bg-canvas text-foreground [--shell-gap:--spacing(2)] [--shell-header-height:--spacing(12)] [--titlebar-height:var(--shell-header-height)]">
+      <TitleBar>
+        <Wordmark />
+      </TitleBar>
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-56 shrink-0 flex-col px-3 pb-3">
-          <SidebarHeader />
+        <aside className="flex w-56 shrink-0 flex-col px-3 pt-2 pb-3">
           <Nav label="Main" items={registry.navigation("main")} />
           <Nav
             label="Footer"
@@ -56,13 +60,10 @@ export function ScreenHeader({ title }: { title: string }) {
   )
 }
 
-/**
- * Wordmark row. Offset by the sheet's top border so it lines up with the
- * screen header across the canvas.
- */
-function SidebarHeader() {
+/** The sidebar header, in the title bar: lined up with the nav icons. */
+function Wordmark() {
   return (
-    <div className="mt-px mb-2 flex h-(--shell-header-height) shrink-0 items-center gap-2.5 px-2">
+    <div className="flex items-center gap-2.5 px-5">
       <SpectrumMark />
       <span className="text-[15px] font-semibold tracking-tight">Spectra</span>
     </div>
