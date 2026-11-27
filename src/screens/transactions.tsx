@@ -16,7 +16,7 @@ import {
   type TransactionQuery,
   type TransactionType,
 } from "@/api/transactions"
-import { LoadError } from "@/components/dashboard/figures"
+import { LoadError } from "@/components/status-message"
 import { RawRowsTable } from "@/components/raw-rows-table"
 import { RequiresImports } from "@/components/requires-imports"
 import { SortableHead, useSorted } from "@/components/sortable-head"

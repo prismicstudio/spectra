@@ -2,7 +2,9 @@ import { formatMoney, formatPercent, signTone } from "@/api/money"
 import { portfolioSummary } from "@/api/portfolio"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMarketBound } from "@/hooks/use-market-bound"
-import { LoadError, Notice, SignedAmount } from "./figures"
+import { LoadError, Notice } from "@/components/status-message"
+
+import { SignedAmount } from "./figures"
 import { SpectrumBar } from "./spectrum-bar"
 
 const loadSummary = () => portfolioSummary()

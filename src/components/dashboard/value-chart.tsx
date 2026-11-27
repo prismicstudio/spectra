@@ -12,7 +12,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMarketBound } from "@/hooks/use-market-bound"
 import { chartRows, RANGES, rangeStart, type Range } from "./dashboard-data"
-import { LoadError, Notice } from "./figures"
+import { LoadError, Notice } from "@/components/status-message"
 
 const chartConfig = {
   value: { label: "Portfolio value", color: "var(--chart-1)" },

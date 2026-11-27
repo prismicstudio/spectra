@@ -3,7 +3,9 @@ import { portfolioSummary, type PortfolioSummary } from "@/api/portfolio"
 import { LabelValueList, LabelValueRow } from "@/components/ui/label-value-list"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMarketBound } from "@/hooks/use-market-bound"
-import { Amount, LoadError, Notice, SignedAmount } from "./figures"
+import { LoadError, Notice } from "@/components/status-message"
+
+import { Amount, SignedAmount } from "./figures"
 
 const loadSummary = () => portfolioSummary()
 

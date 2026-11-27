@@ -10,7 +10,7 @@ import {
 } from "@/api/holding-detail"
 import { setListingOverride, type Listing } from "@/api/market"
 import { formatMoney, formatPercent, signTone, type Money } from "@/api/money"
-import { LoadError } from "@/components/dashboard/figures"
+import { LoadError } from "@/components/status-message"
 import { QuantityWarning } from "@/components/quantity-warning"
 import { TransactionTypeChip } from "@/components/transaction-type-chip"
 import { Button } from "@/components/ui/button"

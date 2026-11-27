@@ -11,7 +11,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMarketData } from "@/hooks/use-market-data"
 import { DIMENSIONS, sliceColors, sliceLabel } from "./dashboard-data"
-import { LoadError, Notice } from "./figures"
+import { LoadError, Notice } from "@/components/status-message"
 
 /**
  * The Portfolio's market value by Holding, currency, asset type, domicile or

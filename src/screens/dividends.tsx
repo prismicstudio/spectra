@@ -10,7 +10,7 @@ import {
   type DividendSummary,
 } from "@/api/dividends"
 import { formatMoney, formatPercent, type Money } from "@/api/money"
-import { LoadError } from "@/components/dashboard/figures"
+import { LoadError } from "@/components/status-message"
 import { EmptyState } from "@/components/empty-state"
 import { RequiresImports } from "@/components/requires-imports"
 import {
