@@ -36,6 +36,26 @@ export const transactionTypeLabels: Record<TransactionType, string> = {
   unclassified: "Unclassified",
 }
 
+/**
+ * The colour of each Transaction Type, as a theme token (light and dark values
+ * live in `index.css`). Related types share a hue family. Render a type through
+ * `TransactionTypeChip`, not these values directly.
+ */
+export const transactionTypeColors: Record<TransactionType, string> = {
+  buy: "var(--tx-buy)",
+  sell: "var(--tx-sell)",
+  dividend: "var(--tx-dividend)",
+  dividendTax: "var(--tx-dividend-tax)",
+  fee: "var(--tx-fee)",
+  deposit: "var(--tx-deposit)",
+  withdrawal: "var(--tx-withdrawal)",
+  interest: "var(--tx-interest)",
+  fxConversion: "var(--tx-fx-conversion)",
+  corporateAction: "var(--tx-corporate-action)",
+  internal: "var(--tx-internal)",
+  unclassified: "var(--tx-unclassified)",
+}
+
 export const InstrumentRefSchema = z.object({
   isin: z.string(),
   name: z.string(),

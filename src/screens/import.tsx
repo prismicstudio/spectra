@@ -12,7 +12,7 @@ import {
 } from "@/api/imports"
 import { formatMoney } from "@/api/money"
 import { setOverride } from "@/api/overrides"
-import { transactionTypeLabels } from "@/api/transactions"
+import { TransactionTypeChip } from "@/components/transaction-type-chip"
 import { EmptyState } from "@/components/empty-state"
 import { RawRowsTable } from "@/components/raw-rows-table"
 import { TypePicker, type OverrideType } from "@/components/type-picker"
@@ -247,7 +247,7 @@ function ReportCard({
                 key={count.transactionType}
                 className="flex justify-between px-3 py-1.5"
               >
-                <span>{transactionTypeLabels[count.transactionType]}</span>
+                <TransactionTypeChip type={count.transactionType} />
                 <span className="tabular-nums">{count.rows}</span>
               </li>
             ))}

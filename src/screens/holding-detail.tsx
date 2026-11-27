@@ -10,7 +10,7 @@ import {
 } from "@/api/holding-detail"
 import { setListingOverride, type Listing } from "@/api/market"
 import { formatMoney, formatPercent, signTone, type Money } from "@/api/money"
-import { transactionTypeLabels } from "@/api/transactions"
+import { TransactionTypeChip } from "@/components/transaction-type-chip"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -263,15 +263,7 @@ function DetailView({
                   <TableRow key={t.id}>
                     <TableCell className="tabular-nums">{t.date}</TableCell>
                     <TableCell>
-                      <Badge
-                        variant={
-                          t.transactionType === "unclassified"
-                            ? "destructive"
-                            : "outline"
-                        }
-                      >
-                        {transactionTypeLabels[t.transactionType]}
-                      </Badge>
+                      <TransactionTypeChip type={t.transactionType} />
                     </TableCell>
                     <TableCell
                       className="max-w-md truncate"

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 
 import {
   clearOverride,
@@ -19,8 +19,8 @@ import {
 import { RawRowsTable } from "@/components/raw-rows-table"
 import { RequiresImports } from "@/components/requires-imports"
 import { SortableHead, useSorted } from "@/components/sortable-head"
+import { TransactionTypeChip } from "@/components/transaction-type-chip"
 import { TypePicker, type OverrideType } from "@/components/type-picker"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -207,6 +207,11 @@ function TransactionsLedger() {
         <FilterSelect
           label="Transaction Type"
           items={typeItems}
+          render={(value) =>
+            value === ALL ? undefined : (
+              <TransactionTypeChip type={value as TransactionType} />
+            )
+          }
           value={filters.type}
           onChange={(type) => set({ type: type as Filters["type"] })}
         />
@@ -283,7 +288,7 @@ function TransactionsLedger() {
                       {transaction.date}
                     </TableCell>
                     <TableCell>
-                      <TypeBadge transaction={transaction} />
+                      <TransactionTypeChip type={transaction.transactionType} />
                     </TableCell>
                     <TableCell>
                       {transaction.instrument ? (
@@ -322,20 +327,6 @@ function TransactionsLedger() {
         </SheetContent>
       </Sheet>
     </div>
-  )
-}
-
-function TypeBadge({ transaction }: { transaction: Transaction }) {
-  return (
-    <Badge
-      variant={
-        transaction.transactionType === "unclassified"
-          ? "destructive"
-          : "outline"
-      }
-    >
-      {transactionTypeLabels[transaction.transactionType]}
-    </Badge>
   )
 }
 
@@ -442,7 +433,7 @@ function TransactionDetail({
     <>
       <SheetHeader>
         <SheetTitle className="flex items-center gap-2">
-          <TypeBadge transaction={transaction} />
+          <TransactionTypeChip type={transaction.transactionType} />
           {transaction.instrument?.name ?? transaction.description}
         </SheetTitle>
         <SheetDescription>
@@ -455,7 +446,9 @@ function TransactionDetail({
           <span className="text-muted-foreground">Change type</span>
           <TypePicker
             value={null}
-            placeholder={transactionTypeLabels[transaction.transactionType]}
+            placeholder={
+              <TransactionTypeChip type={transaction.transactionType} />
+            }
             disabled={busy || rows === undefined}
             onChange={(type) =>
               void change(() =>
@@ -502,12 +495,18 @@ function FilterSelect({
   items,
   value,
   onChange,
+  render = () => undefined,
 }: {
   label: string
   items: { label: string; value: string }[]
   value: string
   onChange: (value: string) => void
+  /** Custom content for an item; `undefined` falls back to its label. */
+  render?: (value: string) => ReactNode
 }) {
+  const content = (item: { label: string; value: string }) =>
+    render(item.value) ?? item.label
+
   return (
     <div className="flex flex-col gap-1">
       <span className="text-xs font-medium">{label}</span>
@@ -517,12 +516,17 @@ function FilterSelect({
         onValueChange={(next) => next !== null && onChange(next)}
       >
         <SelectTrigger className="min-w-40" aria-label={label}>
-          <SelectValue />
+          <SelectValue>
+            {(current: string) => {
+              const item = items.find((i) => i.value === current)
+              return item ? content(item) : current
+            }}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {items.map((item) => (
             <SelectItem key={item.value} value={item.value}>
-              {item.label}
+              {content(item)}
             </SelectItem>
           ))}
         </SelectContent>
