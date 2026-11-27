@@ -173,6 +173,20 @@ Current order, and why:
 | `dividend`         | Dividend plus tax by ISIN, value date and currency; automatic FX pairs that settle them   |
 | `fx_conversion`    | Remaining FX credit/debit pairs without an Order Id, same date and time                   |
 
+Overrides are per row: an overridden row becomes its own Transaction and is
+no longer available to any other grouping rule. Overriding one row of a
+multi-row event (say, the fee row of a Trade) therefore splits that event:
+the remaining rows are grouped without it, or end up Unclassified if they no
+longer form a Trade. This is deliberate (the user said what that row is) and
+mostly moot, since Overrides are meant for Unclassified rows, which are not
+part of a grouped event to begin with.
+
+Corporate Action legs without a Buy/Sell word but with a signed amount take
+their direction from the sign: a negative amount is read as units coming in,
+like the cash leg of a Buy. This matches the ISIN-change rows seen so far but
+has not been confirmed for split rows; when the direction stays unknown,
+Holdings take as `from` the side matching the quantity held.
+
 Pool API for a rule: `open()` and `open_of(kind)` list rows not yet taken,
 `is_open(i)`, `row(i)`, then either `group(type, &[indices])` with the
 defaults of `Draft::new` (first row's value date, first real ISIN, summed
@@ -259,10 +273,17 @@ fixture, fix the adapter test-first, and only then re-run the reconciliation.
 
 ### Fake providers
 
-The core has no external providers yet: imports read local files and tests
-need no network. When market data lands, its providers will sit behind a trait
-with an in-memory fake for tests, following the same rule: no test may reach
-the network.
+No test may reach the network. Market-data providers (`ListingResolver`,
+`PriceProvider`, `FxProvider` in `market/mod.rs`) are injected into the facade
+with `Spectra::with_providers(Providers::none().with_...)`, and
+`spectra_core::market::fake` has in-memory fakes for each: `FakeResolver`
+(Listings per ISIN), `FakePrices` (closes per exchange and ticker; call
+`.split_adjusted()` to behave like Yahoo) and `FakeFx` (euro rates per
+currency and date). Each records the calls it received and can be told to
+fail with a `ProviderError`. Tests of a real provider's parsing replay
+recorded responses from `tests/fixtures/market/` through `RecordedHttp`, an
+`HttpClient` that serves canned responses in order. Live checks against the
+real services are `#[ignore]`d (`tests/market_live.rs`).
 
 ## Checklist for a new broker
 
