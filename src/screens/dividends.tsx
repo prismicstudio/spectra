@@ -314,6 +314,7 @@ function InstrumentTable({ summary }: { summary: DividendSummary }) {
             <TableHead className="text-right">
               Net in {summary.baseCurrency}
             </TableHead>
+            <TableHead className="text-right">Yield on Cost</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -336,6 +337,16 @@ function InstrumentTable({ summary }: { summary: DividendSummary }) {
               <MoneyCell values={row.amounts.map((a) => a.net)} />
               <MoneyCell values={row.amounts.flatMap((a) => a.settled)} />
               <MoneyCell values={row.base ? [row.base.net] : []} />
+              <TableCell
+                className="text-right tabular-nums"
+                title={
+                  row.yieldOnCost
+                    ? `${formatMoney(row.yieldOnCost.trailingGross)} gross, last 12 months`
+                    : undefined
+                }
+              >
+                {row.yieldOnCost ? `${row.yieldOnCost.percent}%` : "—"}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

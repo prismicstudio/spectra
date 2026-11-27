@@ -36,11 +36,11 @@ pub use chrono::NaiveDate;
 pub use corporate_actions::{CorporateAction, CorporateActionLeg};
 pub use dividends::{
     BaseDividendAmounts, DividendAmounts, DividendPeriod, DividendQuery, DividendSummary,
-    InstrumentDividends,
+    InstrumentDividends, YieldOnCost,
 };
 pub use error::{Error, Result};
 pub use extension::Extension;
-pub use holding_detail::{HoldingDetail, HoldingDetailQuery, HoldingDividend, YieldOnCost};
+pub use holding_detail::{HoldingDetail, HoldingDetailQuery, HoldingDividend};
 pub use holdings::{CostBasis, Holding, HoldingQuery};
 pub use import::{
     ImportFile, ImportId, ImportReport, ImportSummary, RawRow, ReportRow, ReportTransaction,

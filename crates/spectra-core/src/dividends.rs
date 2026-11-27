@@ -5,15 +5,15 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, Months, NaiveDate};
 use rust_decimal::RoundingStrategy;
 use serde::{Deserialize, Serialize};
 
 use crate::holdings::ToBase;
 use crate::transactions::parse_iso_date;
 use crate::{
-    AccountId, Currency, Decimal, Dividend, Error, InstrumentRef, Money, Result, Spectra,
-    TransactionDetails, TransactionType,
+    AccountId, Currency, Decimal, Dividend, Error, Holding, HoldingQuery, InstrumentRef, Money,
+    Result, Spectra, TransactionDetails, TransactionType,
 };
 
 /// Filter for [`Spectra::dividend_summary`].
@@ -67,6 +67,22 @@ pub struct InstrumentDividends {
     pub last_paid: NaiveDate,
     pub amounts: Vec<DividendAmounts>,
     pub base: Option<BaseDividendAmounts>,
+    /// Of the open Holding of this Instrument (or of the Instrument it
+    /// became after an ISIN change), as on its detail page; `None` when not
+    /// held or not computable.
+    pub yield_on_cost: Option<YieldOnCost>,
+}
+
+/// Trailing twelve months Gross Dividends ÷ (Average Cost × quantity), in
+/// the Base Currency.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YieldOnCost {
+    /// Gross Dividends paid in the twelve months up to today (cents).
+    pub trailing_gross: Money,
+    /// Percent (2 decimals).
+    #[serde(with = "rust_decimal::serde::str")]
+    pub percent: Decimal,
 }
 
 /// Every list of amounts holds one entry per original currency, by code;
@@ -101,6 +117,32 @@ impl Spectra {
         for d in &mut dividends {
             d.base = dividend_in_base(&d.details, d.date, &to_base);
         }
+        let holdings = self.list_holdings(&HoldingQuery {
+            account: query.account,
+            include_closed: false,
+        })?;
+        let held_as = |isin: &str| {
+            holdings
+                .iter()
+                .find(|h| h.instrument.isin == isin || h.previous_isins.iter().any(|p| p == isin))
+        };
+        let yield_of = |holding: &Holding| {
+            let isins: Vec<&str> = std::iter::once(holding.instrument.isin.as_str())
+                .chain(holding.previous_isins.iter().map(String::as_str))
+                .collect();
+            yield_on_cost(
+                holding,
+                dividends
+                    .iter()
+                    .filter(|d| {
+                        d.instrument
+                            .as_ref()
+                            .is_some_and(|i| isins.contains(&i.isin.as_str()))
+                    })
+                    .map(|d| (d.date, d.base.as_ref().map(|b| b.gross))),
+                query.today,
+            )
+        };
         let year = query.today.year();
         let totals =
             |keep: &dyn Fn(&PaidDividend) -> bool| Totals::of(dividends.iter().filter(|d| keep(d)));
@@ -154,6 +196,7 @@ impl Spectra {
                 .into_iter()
                 .map(
                     |((name, isin), (last_paid, dividends, totals))| InstrumentDividends {
+                        yield_on_cost: held_as(&isin).and_then(yield_of),
                         instrument: InstrumentRef { isin, name },
                         dividends,
                         last_paid,
@@ -307,4 +350,44 @@ impl Totals {
             net: money(self.base[2]),
         })
     }
+}
+
+fn round(amount: Decimal, dp: u32) -> Decimal {
+    amount
+        .round_dp_with_strategy(dp, RoundingStrategy::MidpointAwayFromZero)
+        .normalize()
+}
+
+/// Gross Dividends (in the Base Currency, by date) with a date in
+/// (today − 12 months, today], over the Holding's Base Currency cost value.
+/// `None` when closed, without a positive cost, or when a Dividend in the
+/// window has no Base Currency amount.
+pub(crate) fn yield_on_cost(
+    holding: &Holding,
+    gross_dividends: impl IntoIterator<Item = (NaiveDate, Option<Money>)>,
+    today: NaiveDate,
+) -> Option<YieldOnCost> {
+    if holding.closed {
+        return None;
+    }
+    let cost = holding.base.as_ref()?.cost_value;
+    if cost.amount <= Decimal::ZERO {
+        return None;
+    }
+    let start = today.checked_sub_months(Months::new(12))?;
+    let mut gross = Decimal::ZERO;
+    for (date, base) in gross_dividends {
+        if date <= start || date > today {
+            continue;
+        }
+        let base = base?;
+        if base.currency != cost.currency {
+            return None;
+        }
+        gross += base.amount;
+    }
+    Some(YieldOnCost {
+        trailing_gross: Money::new(round(gross, 2), cost.currency),
+        percent: round(gross / cost.amount * Decimal::ONE_HUNDRED, 2),
+    })
 }

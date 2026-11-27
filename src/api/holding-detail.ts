@@ -3,6 +3,7 @@ import { z } from "zod"
 import {
   BaseDividendAmountsSchema,
   DividendAmountsSchema,
+  YieldOnCostSchema,
 } from "@/api/dividends"
 import { HoldingSchema } from "@/api/holdings"
 import { ListingSchema } from "@/api/market"
@@ -23,12 +24,6 @@ export const HoldingDividendSchema = z.object({
 })
 
 export type HoldingDividend = z.infer<typeof HoldingDividendSchema>
-
-/** Mirrors `spectra_core::YieldOnCost` (Base Currency). */
-export const YieldOnCostSchema = z.object({
-  trailingGross: MoneySchema,
-  percent: z.string(),
-})
 
 /** Mirrors `spectra_core::HoldingDetail`. */
 export const HoldingDetailSchema = z.object({

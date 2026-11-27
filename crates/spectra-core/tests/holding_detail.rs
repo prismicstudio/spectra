@@ -9,8 +9,8 @@ use common::*;
 use spectra_core::market::fake::{FakeFx, FakePrices, FakeResolver};
 use spectra_core::market::{AssetType, ListingCandidate, Providers, RefreshRequest};
 use spectra_core::{
-    AccountId, Currency, Decimal, HoldingDetail, HoldingDetailQuery, Money, NaiveDate, Spectra,
-    TransactionType,
+    AccountId, Currency, Decimal, DividendQuery, HoldingDetail, HoldingDetailQuery, Money,
+    NaiveDate, Spectra, TransactionType,
 };
 
 const ACME: &str = "NL0000000016";
@@ -181,6 +181,25 @@ fn yield_on_cost_is_trailing_twelve_months_gross_dividends_over_cost() {
     // Nothing paid in the window: zero, not unknown.
     let d = detail(&spectra, Some(account), ACME, "2027-06-01");
     assert_eq!(d.yield_on_cost.unwrap().percent, dec("0"));
+}
+
+#[test]
+fn the_dividend_summary_shows_each_holdings_yield_on_cost() {
+    let (spectra, account) = acme_world();
+
+    let summary = spectra
+        .dividend_summary(&DividendQuery {
+            account: Some(account),
+            today: date("2026-11-26"),
+        })
+        .unwrap();
+
+    // As on the detail page: 6.00 / 240.60.
+    let acme = &summary.by_instrument[0];
+    assert_eq!(acme.instrument.isin, ACME);
+    let yoc = acme.yield_on_cost.as_ref().expect("yield on cost");
+    assert_eq!(yoc.trailing_gross, money("6", "EUR"));
+    assert_eq!(yoc.percent, dec("2.49"));
 }
 
 #[test]

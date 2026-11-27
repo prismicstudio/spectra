@@ -32,12 +32,22 @@ export const DividendPeriodSchema = z.object({
 
 export type DividendPeriod = z.infer<typeof DividendPeriodSchema>
 
+/** Mirrors `spectra_core::YieldOnCost` (Base Currency). */
+export const YieldOnCostSchema = z.object({
+  trailingGross: MoneySchema,
+  percent: z.string(),
+})
+
+export type YieldOnCost = z.infer<typeof YieldOnCostSchema>
+
 export const InstrumentDividendsSchema = z.object({
   instrument: InstrumentRefSchema,
   dividends: z.number().int(),
   lastPaid: z.string(),
   amounts: z.array(DividendAmountsSchema),
   base: BaseDividendAmountsSchema.nullable(),
+  /** Of the open Holding; null when not held or not computable. */
+  yieldOnCost: YieldOnCostSchema.nullable(),
 })
 
 export type InstrumentDividends = z.infer<typeof InstrumentDividendsSchema>

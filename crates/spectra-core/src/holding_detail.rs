@@ -2,16 +2,15 @@
 //! Dividends received, Realized and Unrealized P/L and Yield on Cost.
 //! A Holding that changed ISIN keeps the history of its previous ISINs.
 
-use chrono::{Months, NaiveDate};
-use rust_decimal::RoundingStrategy;
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use crate::dividends::{Totals, dividend_in_base};
+use crate::dividends::{Totals, YieldOnCost, dividend_in_base, yield_on_cost};
 use crate::holdings::ToBase;
 use crate::market::Listing;
 use crate::{
-    AccountId, BaseDividendAmounts, Decimal, DividendAmounts, Error, Holding, HoldingQuery, Money,
-    Result, Spectra, Transaction, TransactionDetails, TransactionQuery,
+    AccountId, BaseDividendAmounts, DividendAmounts, Error, Holding, HoldingQuery, Money, Result,
+    Spectra, Transaction, TransactionDetails, TransactionQuery,
 };
 
 /// Input of [`Spectra::holding_detail`].
@@ -77,18 +76,6 @@ pub struct HoldingDetail {
     pub sector: Option<String>,
 }
 
-/// Trailing twelve months Gross Dividends ÷ (Average Cost × quantity), in
-/// the Base Currency.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct YieldOnCost {
-    /// Gross Dividends paid in the twelve months up to today (cents).
-    pub trailing_gross: Money,
-    /// Percent (2 decimals).
-    #[serde(with = "rust_decimal::serde::str")]
-    pub percent: Decimal,
-}
-
 impl Spectra {
     /// One Holding (open or closed) with its history.
     pub fn holding_detail(&self, query: &HoldingDetailQuery) -> Result<HoldingDetail> {
@@ -144,7 +131,13 @@ impl Spectra {
             })
             .collect();
 
-        let yield_on_cost = yield_on_cost(&holding, &dividends, query.today);
+        let yield_on_cost = yield_on_cost(
+            &holding,
+            dividends
+                .iter()
+                .map(|d| (d.date, d.base.as_ref().map(|b| b.gross))),
+            query.today,
+        );
         Ok(HoldingDetail {
             holding,
             transactions,
@@ -156,42 +149,4 @@ impl Spectra {
             sector,
         })
     }
-}
-
-fn round(amount: Decimal, dp: u32) -> Decimal {
-    amount
-        .round_dp_with_strategy(dp, RoundingStrategy::MidpointAwayFromZero)
-        .normalize()
-}
-
-/// Gross Dividends with a value date in (today − 12 months, today], in the
-/// Base Currency, over the Holding's Base Currency cost value.
-fn yield_on_cost(
-    holding: &Holding,
-    dividends: &[HoldingDividend],
-    today: NaiveDate,
-) -> Option<YieldOnCost> {
-    if holding.closed {
-        return None;
-    }
-    let cost = holding.base.as_ref()?.cost_value;
-    if cost.amount <= Decimal::ZERO {
-        return None;
-    }
-    let start = today.checked_sub_months(Months::new(12))?;
-    let mut gross = Decimal::ZERO;
-    for d in dividends
-        .iter()
-        .filter(|d| d.date > start && d.date <= today)
-    {
-        let base = d.base.as_ref()?.gross;
-        if base.currency != cost.currency {
-            return None;
-        }
-        gross += base.amount;
-    }
-    Some(YieldOnCost {
-        trailing_gross: Money::new(round(gross, 2), cost.currency),
-        percent: round(gross / cost.amount * Decimal::ONE_HUNDRED, 2),
-    })
 }
