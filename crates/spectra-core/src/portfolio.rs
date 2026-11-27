@@ -1,0 +1,429 @@
+//! The Portfolio at a glance: its value (Holdings plus cash), net invested
+//! capital, total return and its parts, and a daily value history, all in
+//! the Base Currency.
+//!
+//! One [`ToBase`] per query. Flows (Deposits, Withdrawals, Interest, Fees)
+//! convert at the rate of their date; positions (Holdings, cash) at the
+//! latest rate in the summary and at each day's rate in the history. A
+//! figure that needs a missing price or rate is `None`, never zero.
+
+use std::collections::{BTreeMap, HashMap};
+
+use chrono::{Days, NaiveDate};
+use rust_decimal::RoundingStrategy;
+use serde::{Deserialize, Serialize};
+
+use crate::holdings::ToBase;
+use crate::{
+    AccountId, Currency, Decimal, DividendQuery, HoldingQuery, InstrumentRef, Money, Result,
+    Spectra, Transaction, TransactionDetails, TransactionQuery, TransactionType,
+};
+
+/// Filter for [`Spectra::portfolio_summary`] and [`Spectra::value_history`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortfolioQuery {
+    /// One Account, or `None` for the Portfolio.
+    pub account: Option<AccountId>,
+    /// "This year" is relative to it; the history ends on it.
+    pub today: NaiveDate,
+}
+
+/// Cash in one currency, derived from every Transaction except Internal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CashBalance {
+    pub balance: Money,
+    /// At the latest rate (cents); `None` without one.
+    pub base: Option<Money>,
+}
+
+/// Total return and its parts, in the Base Currency (cents). Each part is
+/// `None` while a price or rate it needs is missing, and so is the total.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotalReturn {
+    /// Of the open Holdings, against their Base-Currency cost.
+    pub unrealized_pl: Option<Money>,
+    /// Of every Holding, open or closed.
+    pub realized_pl: Option<Money>,
+    /// All-time Net Dividends, each at the rate of its date, less any
+    /// Dividend Tax booked apart from a Dividend.
+    pub net_dividends: Option<Money>,
+    pub interest: Option<Money>,
+    /// Standalone Fees as a positive cost (Trade fees are part of cost).
+    pub fees: Option<Money>,
+    /// Unrealized + Realized P/L + Net Dividends + Interest − Fees.
+    pub total: Option<Money>,
+    /// Total as a percentage of net invested capital (2 decimals); `None`
+    /// unless both are known and net invested capital is positive.
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub total_pct: Option<Decimal>,
+}
+
+/// The Dashboard's essentials.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortfolioSummary {
+    pub base_currency: Currency,
+    /// Holdings value + cash value.
+    pub value: Option<Money>,
+    /// Market value of the open Holdings at the latest closes and rates.
+    pub holdings_value: Option<Money>,
+    /// Open Holdings without a price or rate, which leave the value unknown.
+    pub unpriced: Vec<InstrumentRef>,
+    /// Holdings (open or closed) without a Base-Currency cost, for want of
+    /// a rate, which leave Realized P/L unknown.
+    pub uncosted: Vec<InstrumentRef>,
+    /// Per currency, by code.
+    pub cash: Vec<CashBalance>,
+    pub cash_value: Option<Money>,
+    /// Deposits − Withdrawals, each at the rate of its date.
+    pub net_invested: Option<Money>,
+    pub net_dividends_this_year: Option<Money>,
+    pub total_return: TotalReturn,
+}
+
+/// The Portfolio's value per day since its first Transaction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ValueHistory {
+    pub base_currency: Currency,
+    /// One per calendar day, oldest first.
+    pub points: Vec<ValuePoint>,
+}
+
+/// One day of [`ValueHistory`] (cents).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ValuePoint {
+    pub date: NaiveDate,
+    /// Holdings at that day's last known close and rate, plus cash at that
+    /// day's rate. `None` (a gap) while something held has no close yet or
+    /// a rate is missing.
+    pub value: Option<Money>,
+    /// Deposits − Withdrawals up to and including that day.
+    pub net_invested: Option<Money>,
+}
+
+impl Spectra {
+    /// Value, cash, net invested capital and total return of the Portfolio
+    /// (or one Account).
+    pub fn portfolio_summary(&self, query: &PortfolioQuery) -> Result<PortfolioSummary> {
+        let rates = self.fx_rates()?;
+        let to_base = ToBase {
+            currency: self.base_currency()?,
+            rates: &rates,
+        };
+        let base = to_base.currency;
+        let transactions = self.list_transactions(&TransactionQuery {
+            account: query.account,
+            ..TransactionQuery::default()
+        })?;
+        let holdings = self.list_holdings(&HoldingQuery {
+            account: query.account,
+            include_closed: true,
+        })?;
+        let dividends = self.dividend_summary(&DividendQuery {
+            account: query.account,
+            today: query.today,
+        })?;
+
+        let open: Vec<_> = holdings.iter().filter(|h| !h.closed).collect();
+        let base_valuation = |h: &crate::Holding| h.valuation.as_ref()?.base.clone();
+        let unpriced = open
+            .iter()
+            .filter(|h| base_valuation(h).is_none())
+            .map(|h| h.instrument.clone())
+            .collect();
+        let holdings_value = total(
+            base,
+            open.iter().map(|h| Some(base_valuation(h)?.market_value)),
+        );
+        let unrealized_pl = total(base, open.iter().map(|h| base_valuation(h)?.unrealized_pl));
+        let uncosted = holdings
+            .iter()
+            .filter(|h| h.base.is_none())
+            .map(|h| h.instrument.clone())
+            .collect();
+        let realized_pl = total(
+            base,
+            holdings.iter().map(|h| Some(h.base.as_ref()?.realized_pl)),
+        );
+
+        let cash: Vec<CashBalance> = cash_balances(&transactions)
+            .into_iter()
+            .map(|balance| CashBalance {
+                balance,
+                base: to_base.convert_latest(balance).map(cents),
+            })
+            .collect();
+        let cash_value = total(base, cash.iter().map(|c| c.base));
+        let value = total(base, [holdings_value, cash_value]);
+
+        let flows = |types: &[TransactionType]| {
+            total(
+                base,
+                transactions
+                    .iter()
+                    .filter(|t| types.contains(&t.transaction_type))
+                    .filter_map(|t| t.amount.map(|a| to_base.convert(a, t.date))),
+            )
+        };
+        let net_invested = flows(&[TransactionType::Deposit, TransactionType::Withdrawal]);
+        let interest = flows(&[TransactionType::Interest]);
+        let fees = flows(&[TransactionType::Fee]).map(|f| Money::new(-f.amount, base));
+        // Dividend Tax the broker booked apart from any Dividend (e.g. a
+        // later correction) still reduces what the Dividends brought in.
+        let unpaired_tax = flows(&[TransactionType::DividendTax]);
+        let net_dividends = total(base, [dividends.all_time_base.map(|d| d.net), unpaired_tax]);
+
+        let total_return = total(
+            base,
+            [
+                unrealized_pl,
+                realized_pl,
+                net_dividends,
+                interest,
+                fees.map(|f| Money::new(-f.amount, base)),
+            ],
+        );
+        let total_pct = total_return
+            .zip(net_invested)
+            .filter(|(_, n)| n.amount > Decimal::ZERO)
+            .map(|(t, n)| round(t.amount / n.amount * Decimal::ONE_HUNDRED));
+
+        Ok(PortfolioSummary {
+            base_currency: base,
+            value,
+            holdings_value,
+            unpriced,
+            uncosted,
+            cash,
+            cash_value,
+            net_invested,
+            net_dividends_this_year: dividends.this_year_base.map(|d| d.net),
+            total_return: TotalReturn {
+                unrealized_pl,
+                realized_pl,
+                net_dividends,
+                interest,
+                fees,
+                total: total_return,
+                total_pct,
+            },
+        })
+    }
+
+    /// The daily value of the Portfolio (or one Account) and its net
+    /// invested capital, from the first Transaction up to `today`.
+    /// Quantities are replayed per day; Holdings are valued at the last
+    /// close on or before each day (carried over non-trading days) of the
+    /// chosen Listing, and everything at that day's rate.
+    pub fn value_history(&self, query: &PortfolioQuery) -> Result<ValueHistory> {
+        let rates = self.fx_rates()?;
+        let to_base = ToBase {
+            currency: self.base_currency()?,
+            rates: &rates,
+        };
+        let base = to_base.currency;
+        let mut transactions = self.list_transactions(&TransactionQuery {
+            account: query.account,
+            to: Some(query.today),
+            ..TransactionQuery::default()
+        })?;
+        transactions.reverse();
+        let mut points = Vec::new();
+        let Some(first) = transactions.first().map(|t| t.date) else {
+            return Ok(ValueHistory {
+                base_currency: base,
+                points,
+            });
+        };
+
+        let (timeline, splits) = self.quantity_timeline(query.account, &to_base)?;
+        let closes = self.close_history()?;
+        let successor = self.successor_isins(query.account)?;
+        // The close per unit held on `day`: a split-adjusted close from
+        // before a split is multiplied back by the ratio of each split
+        // between its date and when it was fetched.
+        let close_on = |isin: &String, day: NaiveDate| {
+            let isins = [Some(isin), successor.get(isin)];
+            let (date, close) = isins
+                .into_iter()
+                .flatten()
+                .find_map(|isin| closes.get(isin)?.range(..=day).next_back())?;
+            let mut amount = close.money.amount;
+            if let Some(adjusted_on) = close.split_adjusted_on {
+                for split in &splits {
+                    if isins.contains(&Some(&split.isin))
+                        && *date < split.date
+                        && split.date <= adjusted_on
+                    {
+                        amount *= split.ratio;
+                    }
+                }
+            }
+            Some(Money::new(amount, close.money.currency))
+        };
+
+        let mut flows = transactions.iter().peekable();
+        let mut changes = timeline.iter().peekable();
+        let mut held = &crate::holdings::Quantities::new();
+        let mut cash: BTreeMap<Currency, Decimal> = BTreeMap::new();
+        let mut net_invested = Some(Decimal::ZERO);
+        let mut day = first;
+        while day <= query.today {
+            while let Some(t) = flows.next_if(|t| t.date <= day) {
+                for money in cash_effect(t) {
+                    *cash.entry(money.currency).or_default() += money.amount;
+                }
+                if matches!(
+                    t.transaction_type,
+                    TransactionType::Deposit | TransactionType::Withdrawal
+                ) && let Some(amount) = t.amount
+                {
+                    net_invested = net_invested
+                        .zip(to_base.convert(amount, t.date))
+                        .map(|(n, a)| n + a.amount);
+                }
+            }
+            while let Some((_, quantities)) = changes.next_if(|(d, _)| *d <= day) {
+                held = quantities;
+            }
+            let holdings = held.iter().map(|(isin, quantity)| {
+                let close = close_on(isin, day)?;
+                to_base.convert(Money::new(close.amount * quantity, close.currency), day)
+            });
+            let cash = cash
+                .iter()
+                .map(|(&currency, &amount)| to_base.convert(Money::new(amount, currency), day));
+            points.push(ValuePoint {
+                date: day,
+                value: total(base, holdings.chain(cash)),
+                net_invested: net_invested.map(|n| cents(Money::new(n, base))),
+            });
+            day = day + Days::new(1);
+        }
+        Ok(ValueHistory {
+            base_currency: base,
+            points,
+        })
+    }
+
+    /// Every stored close of each Instrument's chosen Listing, by ISIN.
+    fn close_history(&self) -> Result<HashMap<String, BTreeMap<NaiveDate, StoredClose>>> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT i.isin, p.date, p.close, p.currency,
+                    CASE WHEN p.split_adjusted THEN substr(p.fetched_at, 1, 10) END
+             FROM instruments i
+             JOIN prices p ON p.listing_id = COALESCE(i.override_listing_id, i.listing_id)",
+        )?;
+        let rows = statement.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
+        })?;
+        let mut closes: HashMap<String, BTreeMap<NaiveDate, StoredClose>> = HashMap::new();
+        for row in rows {
+            let (isin, date, close, currency, adjusted_on) = row?;
+            let (Ok(date), Ok(close), Ok(currency)) = (
+                date.parse::<NaiveDate>(),
+                close.parse::<Decimal>(),
+                Currency::new(&currency),
+            ) else {
+                continue;
+            };
+            closes.entry(isin).or_default().insert(
+                date,
+                StoredClose {
+                    money: Money::new(close, currency),
+                    split_adjusted_on: adjusted_on.and_then(|d| d.parse().ok()),
+                },
+            );
+        }
+        Ok(closes)
+    }
+
+    /// The current ISIN of every ISIN an Instrument had before an ISIN
+    /// change: prices are fetched under the current one.
+    fn successor_isins(&self, account: Option<AccountId>) -> Result<HashMap<String, String>> {
+        Ok(self
+            .list_holdings(&HoldingQuery {
+                account,
+                include_closed: true,
+            })?
+            .into_iter()
+            .flat_map(|h| {
+                let current = h.instrument.isin;
+                h.previous_isins
+                    .into_iter()
+                    .map(move |previous| (previous, current.clone()))
+            })
+            .collect())
+    }
+}
+
+/// A cached close and, when its provider split-adjusts, the (UTC) date it
+/// was fetched: it reflects the splits up to then.
+struct StoredClose {
+    money: Money,
+    split_adjusted_on: Option<NaiveDate>,
+}
+
+/// The signed cash a Transaction moved, per currency. Internal plumbing
+/// and Corporate Actions move none. A Trade settles `settled`, plus its
+/// fees when they were charged in another currency.
+fn cash_effect(t: &Transaction) -> Vec<Money> {
+    match (&t.transaction_type, &t.details) {
+        (TransactionType::Internal | TransactionType::CorporateAction, _) => Vec::new(),
+        (_, TransactionDetails::Trade(trade)) => {
+            let mut effect = vec![trade.settled];
+            if trade.fees.currency != trade.settled.currency && !trade.fees.amount.is_zero() {
+                effect.push(Money::new(-trade.fees.amount, trade.fees.currency));
+            }
+            effect
+        }
+        (_, TransactionDetails::FxConversion(fx)) => {
+            vec![Money::new(-fx.sold.amount, fx.sold.currency), fx.bought]
+        }
+        _ => t.amount.into_iter().collect(),
+    }
+}
+
+/// Cash per currency, by code, from every Transaction except Internal.
+fn cash_balances(transactions: &[Transaction]) -> Vec<Money> {
+    let mut balances: BTreeMap<Currency, Decimal> = BTreeMap::new();
+    for t in transactions {
+        for money in cash_effect(t) {
+            *balances.entry(money.currency).or_default() += money.amount;
+        }
+    }
+    balances
+        .into_iter()
+        .map(|(currency, amount)| Money::new(amount.normalize(), currency))
+        .collect()
+}
+
+/// The sum in `base` (cents), or `None` if any part is unknown.
+fn total(base: Currency, parts: impl IntoIterator<Item = Option<Money>>) -> Option<Money> {
+    let mut sum = Decimal::ZERO;
+    for part in parts {
+        sum += part?.amount;
+    }
+    Some(cents(Money::new(sum, base)))
+}
+
+fn cents(money: Money) -> Money {
+    Money::new(round(money.amount), money.currency)
+}
+
+fn round(amount: Decimal) -> Decimal {
+    amount
+        .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
+        .normalize()
+}

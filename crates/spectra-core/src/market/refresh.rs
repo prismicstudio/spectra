@@ -1,0 +1,637 @@
+//! Market-data refresh: resolve new ISINs to Listings, choose each
+//! Instrument's Listing, fetch the missing daily closes of open Holdings
+//! and the missing FX reference rates. Runs in three phases so the network
+//! part needs no database: [`Plan`] (read) → [`Plan::fetch`] (providers
+//! only) → `apply` (write). [`Plan::fetch`] is the only place providers are
+//! called, and Offline Mode yields a plan that fetches nothing.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use chrono::NaiveDate;
+use rusqlite::{OptionalExtension, Transaction as SqlTransaction, params};
+use serde::{Deserialize, Serialize};
+
+use super::fx::{FxPlan, store_rates};
+use super::listings::{Candidate, choose};
+use super::{FxRate, ListingCandidate, ListingRef, PriceSeries, ProviderError, Providers, now_utc};
+use crate::{Currency, HoldingQuery, Result, Spectra, TransactionQuery, TransactionType};
+
+const REFRESHED_ON: &str = "prices_refreshed_on";
+
+/// Input of [`Spectra::refresh_market_data`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshRequest {
+    /// The local date; prices are fetched up to it, and an automatic
+    /// refresh runs at most once per date.
+    pub today: NaiveDate,
+    /// Manual refresh: run even if one already ran today.
+    pub force: bool,
+}
+
+impl RefreshRequest {
+    /// A request for the machine's local date.
+    pub fn now(force: bool) -> Self {
+        Self {
+            today: chrono::Local::now().date_naive(),
+            force,
+        }
+    }
+}
+
+/// What a refresh did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshReport {
+    /// Nothing done: an automatic refresh already ran today, or Offline Mode.
+    pub skipped: bool,
+    /// Skipped because Offline Mode is on.
+    pub offline: bool,
+    /// ISINs resolved to Listings by this refresh.
+    pub resolved: Vec<String>,
+    /// ISINs no provider knows.
+    pub unresolved: Vec<String>,
+    /// Daily closes added.
+    pub prices_added: usize,
+    /// FX reference rates added.
+    pub rates_added: usize,
+    pub failures: Vec<RefreshFailure>,
+    /// Providers that rejected their key and are skipped for the rest of
+    /// the session (e.g. `EODHD`); a fallback answered instead.
+    pub disabled_sources: Vec<String>,
+}
+
+/// A provider failure; the last known data stays in use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshFailure {
+    /// The ISIN, or `TICKER (EXCHANGE)` for a price.
+    pub subject: String,
+    /// The provider(s) that failed.
+    pub source: String,
+    pub message: String,
+}
+
+impl Spectra {
+    /// Builds the facade's market-data providers (default: none).
+    pub fn with_providers(mut self, providers: Providers) -> Self {
+        self.providers = std::sync::Arc::new(providers);
+        self
+    }
+
+    /// Resolves new ISINs, chooses Listings and fetches missing daily closes
+    /// and FX rates. Provider failures are reported, never raised. In
+    /// Offline Mode nothing is fetched.
+    pub fn refresh_market_data(&self, request: &RefreshRequest) -> Result<RefreshReport> {
+        let plan = self.plan_refresh(request)?;
+        let fetched = plan.fetch(&self.providers);
+        self.apply_refresh(fetched)
+    }
+
+    /// [`Spectra::refresh_market_data`] on a shared facade, holding the lock
+    /// only while reading and writing the database, not while fetching.
+    pub fn refresh_shared(
+        spectra: &Mutex<Spectra>,
+        request: &RefreshRequest,
+    ) -> Result<RefreshReport> {
+        let lock = || spectra.lock().unwrap_or_else(|p| p.into_inner());
+        let (plan, providers) = {
+            let s = lock();
+            (s.plan_refresh(request)?, s.providers.clone())
+        };
+        let fetched = plan.fetch(&providers);
+        lock().apply_refresh(fetched)
+    }
+
+    /// Sets (or with `None` clears) the Listing override of `isin` on a
+    /// shared facade, then refreshes so the chosen Listing's prices are
+    /// fetched (see [`Spectra::refresh_shared`]).
+    pub fn set_listing_override_shared(
+        spectra: &Mutex<Spectra>,
+        isin: &str,
+        listing: Option<super::ListingId>,
+        request: &RefreshRequest,
+    ) -> Result<RefreshReport> {
+        spectra
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .set_listing_override(isin, listing)?;
+        Self::refresh_shared(spectra, request)
+    }
+
+    fn plan_refresh(&self, request: &RefreshRequest) -> Result<Plan> {
+        if self.settings()?.offline_mode {
+            return Ok(Plan {
+                today: request.today,
+                skipped: true,
+                offline: true,
+                instruments: Vec::new(),
+                fx: None,
+            });
+        }
+        let last: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM market_state WHERE key = ?1",
+                [REFRESHED_ON],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let skipped = !request.force && last.as_deref() == Some(&request.today.to_string());
+        let mut plan = Plan {
+            today: request.today,
+            skipped,
+            offline: false,
+            instruments: Vec::new(),
+            fx: None,
+        };
+        if skipped {
+            return Ok(plan);
+        }
+
+        // First Trade date per ISIN; a Holding's history includes the
+        // ISINs it had before ISIN changes.
+        let trades = self.list_transactions(&TransactionQuery {
+            types: vec![TransactionType::Buy, TransactionType::Sell],
+            ..TransactionQuery::default()
+        })?;
+        let mut first_trades: BTreeMap<String, NaiveDate> = BTreeMap::new();
+        for t in trades {
+            if let Some(instrument) = &t.instrument {
+                let first = first_trades
+                    .entry(instrument.isin.clone())
+                    .or_insert(t.date);
+                *first = (*first).min(t.date);
+            }
+        }
+        let holdings = self.list_holdings(&HoldingQuery {
+            account: None,
+            include_closed: true,
+        })?;
+
+        for holding in holdings {
+            let isin = holding.instrument.isin;
+            let Some(first_trade) = std::iter::once(&isin)
+                .chain(&holding.previous_isins)
+                .filter_map(|i| first_trades.get(i).copied())
+                .min()
+            else {
+                continue;
+            };
+            let resolved: Option<Option<i64>> = self
+                .conn
+                .query_row(
+                    "SELECT override_listing_id FROM instruments WHERE isin = ?1",
+                    [&isin],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let mut statement = self.conn.prepare_cached(
+                "SELECT l.id, l.exchange, l.ticker, l.currency,
+                        (SELECT MAX(date) FROM prices p WHERE p.listing_id = l.id)
+                 FROM listings l WHERE l.isin = ?1",
+            )?;
+            let listings = statement
+                .query_map([&isin], |r| {
+                    Ok(Cand {
+                        id: Some(r.get(0)?),
+                        exchange: r.get(1)?,
+                        ticker: r.get(2)?,
+                        currency: r
+                            .get::<_, Option<String>>(3)?
+                            .and_then(|c| Currency::new(&c).ok()),
+                        last_price: r.get::<_, Option<String>>(4)?.and_then(|d| d.parse().ok()),
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            plan.instruments.push(Planned {
+                open: !holding.closed,
+                isin,
+                trade_currency: holding.trading.map(|t| t.average_cost.currency),
+                first_trade,
+                resolved: resolved.is_some(),
+                override_id: resolved.flatten(),
+                listings,
+            });
+        }
+        plan.fx = self.plan_fx(request.today)?;
+        Ok(plan)
+    }
+
+    fn apply_refresh(&self, fetched: Fetched) -> Result<RefreshReport> {
+        let mut report = RefreshReport {
+            skipped: fetched.skipped,
+            offline: fetched.offline,
+            failures: fetched.failures,
+            disabled_sources: fetched.disabled_sources,
+            ..RefreshReport::default()
+        };
+        if fetched.skipped {
+            return Ok(report);
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        for resolution in &fetched.resolutions {
+            store_resolution(&tx, resolution)?;
+            report.resolved.push(resolution.isin.clone());
+        }
+        for (isin, source) in &fetched.not_found {
+            tx.execute(
+                "INSERT OR IGNORE INTO instruments (isin, source, resolved_at) VALUES (?1, ?2, ?3)",
+                params![isin, source, now_utc()],
+            )?;
+            report.unresolved.push(isin.clone());
+        }
+        for (isin, exchange, ticker) in &fetched.choices {
+            tx.execute(
+                "UPDATE instruments SET listing_id =
+                   (SELECT id FROM listings WHERE isin = ?1 AND exchange = ?2 AND ticker = ?3)
+                 WHERE isin = ?1",
+                params![isin, exchange, ticker],
+            )?;
+        }
+        for price in fetched.prices {
+            let id: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM listings WHERE isin = ?1 AND exchange = ?2 AND ticker = ?3",
+                    params![price.isin, price.listing.exchange, price.listing.ticker],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(id) = id else { continue };
+            match price.result {
+                Ok(((series, split_adjusted), source)) => {
+                    report.prices_added += store_prices(
+                        &tx,
+                        id,
+                        &series,
+                        (source, split_adjusted),
+                        &price.fetched_at,
+                    )?;
+                }
+                Err(message) => {
+                    tx.execute(
+                        "UPDATE listings SET price_error = ?2 WHERE id = ?1",
+                        params![id, message],
+                    )?;
+                }
+            }
+        }
+        if let Some(rates) = &fetched.rates {
+            report.rates_added += store_rates(&tx, &rates.rates, rates.source, &rates.fetched_at)?;
+        }
+        tx.execute(
+            "INSERT INTO market_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![REFRESHED_ON, fetched.today.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(report)
+    }
+}
+
+fn store_resolution(tx: &SqlTransaction<'_>, r: &Resolution) -> Result<()> {
+    let asset_type = r.listings.first().map(|l| l.asset_type.as_str());
+    tx.execute(
+        "INSERT INTO instruments (isin, asset_type, source, resolved_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (isin) DO UPDATE SET asset_type = excluded.asset_type,
+           source = excluded.source, resolved_at = excluded.resolved_at",
+        params![r.isin, asset_type, r.source, r.fetched_at],
+    )?;
+    for l in &r.listings {
+        tx.execute(
+            "INSERT INTO listings (isin, exchange, ticker, name, currency, source, fetched_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (isin, exchange, ticker) DO UPDATE SET name = excluded.name,
+               currency = COALESCE(listings.currency, excluded.currency),
+               source = excluded.source, fetched_at = excluded.fetched_at",
+            params![
+                r.isin,
+                l.exchange,
+                l.ticker,
+                l.name,
+                l.currency.map(|c| c.to_string()),
+                r.source,
+                r.fetched_at
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// Appends closes (existing dates are kept) and records the Listing's
+/// currency as the provider reports it. Returns the number of closes added.
+/// `source` names the provider and whether its closes are split-adjusted.
+fn store_prices(
+    tx: &SqlTransaction<'_>,
+    listing: i64,
+    series: &PriceSeries,
+    (source, split_adjusted): (&str, bool),
+    fetched_at: &str,
+) -> Result<usize> {
+    let currency = series.currency.to_string();
+    let mut added = 0;
+    for close in &series.closes {
+        added += tx.execute(
+            "INSERT OR IGNORE INTO prices
+                (listing_id, date, close, currency, source, fetched_at, split_adjusted)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                listing,
+                close.date.to_string(),
+                close.close.to_string(),
+                currency,
+                source,
+                fetched_at,
+                split_adjusted
+            ],
+        )?;
+    }
+    tx.execute(
+        "UPDATE listings SET currency = ?2, price_error = NULL WHERE id = ?1",
+        params![listing, currency],
+    )?;
+    Ok(added)
+}
+
+/// A stored or newly resolved Listing during the choice.
+#[derive(Debug, Clone)]
+struct Cand {
+    id: Option<i64>,
+    exchange: String,
+    ticker: String,
+    currency: Option<Currency>,
+    last_price: Option<NaiveDate>,
+}
+
+impl Candidate for Cand {
+    fn exchange(&self) -> &str {
+        &self.exchange
+    }
+    fn ticker(&self) -> &str {
+        &self.ticker
+    }
+    fn currency(&self) -> Option<Currency> {
+        self.currency
+    }
+}
+
+struct Planned {
+    isin: String,
+    trade_currency: Option<Currency>,
+    first_trade: NaiveDate,
+    open: bool,
+    resolved: bool,
+    override_id: Option<i64>,
+    listings: Vec<Cand>,
+}
+
+pub(crate) struct Plan {
+    today: NaiveDate,
+    skipped: bool,
+    offline: bool,
+    instruments: Vec<Planned>,
+    fx: Option<FxPlan>,
+}
+
+struct RatesFetch {
+    source: &'static str,
+    fetched_at: String,
+    rates: Vec<FxRate>,
+}
+
+struct Resolution {
+    isin: String,
+    source: &'static str,
+    fetched_at: String,
+    listings: Vec<ListingCandidate>,
+}
+
+struct PriceFetch {
+    isin: String,
+    listing: ListingRef,
+    fetched_at: String,
+    /// The closes, whether they are split-adjusted, and their source.
+    result: std::result::Result<((PriceSeries, bool), &'static str), String>,
+}
+
+pub(crate) struct Fetched {
+    today: NaiveDate,
+    skipped: bool,
+    offline: bool,
+    rates: Option<RatesFetch>,
+    resolutions: Vec<Resolution>,
+    /// (ISIN, sources asked)
+    not_found: Vec<(String, String)>,
+    /// (ISIN, exchange, ticker) of the automatic choice.
+    choices: Vec<(String, String, String)>,
+    prices: Vec<PriceFetch>,
+    failures: Vec<RefreshFailure>,
+    disabled_sources: Vec<String>,
+}
+
+fn describe(errors: &[(&'static str, ProviderError)]) -> (String, String) {
+    let sources = errors
+        .iter()
+        .map(|(s, _)| *s)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let messages = errors
+        .iter()
+        .map(|(s, e)| format!("{s}: {e}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    (sources, messages)
+}
+
+impl Plan {
+    /// Talks to the providers; touches no database.
+    pub(crate) fn fetch(self, providers: &Providers) -> Fetched {
+        let mut fetched = Fetched {
+            today: self.today,
+            skipped: self.skipped,
+            offline: self.offline,
+            rates: None,
+            resolutions: Vec::new(),
+            not_found: Vec::new(),
+            choices: Vec::new(),
+            prices: Vec::new(),
+            failures: Vec::new(),
+            disabled_sources: Vec::new(),
+        };
+        if self.skipped {
+            return fetched;
+        }
+        let mut new_listings = resolve(&self, providers, &mut fetched);
+        if let Some(fx) = &self.fx {
+            fetch_rates(fx, self.today, providers, &mut fetched);
+        }
+
+        for planned in self.instruments {
+            let mut candidates = planned.listings;
+            for l in new_listings.remove(&planned.isin).unwrap_or_default() {
+                match candidates
+                    .iter_mut()
+                    .find(|c| c.exchange == l.exchange && c.ticker == l.ticker)
+                {
+                    Some(c) => c.currency = c.currency.or(l.currency),
+                    None => candidates.push(Cand {
+                        id: None,
+                        exchange: l.exchange,
+                        ticker: l.ticker,
+                        currency: l.currency,
+                        last_price: None,
+                    }),
+                }
+            }
+            let automatic = choose(&planned.isin, planned.trade_currency, &candidates);
+            if let Some(i) = automatic {
+                fetched.choices.push((
+                    planned.isin.clone(),
+                    candidates[i].exchange.clone(),
+                    candidates[i].ticker.clone(),
+                ));
+            }
+            let effective = planned
+                .override_id
+                .and_then(|id| candidates.iter().position(|c| c.id == Some(id)))
+                .or(automatic);
+            let (Some(i), true) = (effective, planned.open) else {
+                continue;
+            };
+            if providers.prices.is_empty() {
+                continue;
+            }
+            let listing = &candidates[i];
+            let from = listing
+                .last_price
+                .map_or(planned.first_trade, |d| d + chrono::Days::new(1));
+            if from > self.today {
+                continue;
+            }
+            let reference = ListingRef {
+                exchange: listing.exchange.clone(),
+                ticker: listing.ticker.clone(),
+            };
+            let result = providers
+                .prices
+                .first(|p| {
+                    p.daily_closes(&reference, from, self.today)
+                        .map(|series| (series, p.split_adjusted()))
+                })
+                .map_err(|errors| {
+                    let (source, message) = describe(&errors);
+                    fetched.failures.push(RefreshFailure {
+                        subject: format!("{} ({})", reference.ticker, reference.exchange),
+                        source,
+                        message: message.clone(),
+                    });
+                    message
+                });
+            fetched.prices.push(PriceFetch {
+                isin: planned.isin,
+                listing: reference,
+                fetched_at: now_utc(),
+                result,
+            });
+        }
+        fetched.disabled_sources = providers
+            .resolvers
+            .disabled()
+            .chain(providers.prices.disabled())
+            .chain(providers.fx.disabled())
+            .map(String::from)
+            .collect();
+        fetched
+    }
+}
+
+/// Resolves the plan's unresolved ISINs through the resolver chain; each
+/// provider gets the ISINs the previous ones could not answer.
+fn resolve(
+    plan: &Plan,
+    providers: &Providers,
+    fetched: &mut Fetched,
+) -> BTreeMap<String, Vec<ListingCandidate>> {
+    let mut remaining: Vec<String> = plan
+        .instruments
+        .iter()
+        .filter(|p| !p.resolved)
+        .map(|p| p.isin.clone())
+        .collect();
+    let mut errors: BTreeMap<String, Vec<(&'static str, ProviderError)>> = BTreeMap::new();
+    let mut found = BTreeMap::new();
+    for slot in providers.resolvers.enabled() {
+        if remaining.is_empty() {
+            break;
+        }
+        let results = slot.provider.resolve(&remaining);
+        let fetched_at = now_utc();
+        let mut still = Vec::new();
+        for (isin, result) in remaining.into_iter().zip(results) {
+            match result {
+                Ok(listings) => {
+                    found.insert(isin.clone(), listings.clone());
+                    fetched.resolutions.push(Resolution {
+                        isin,
+                        source: slot.source,
+                        fetched_at: fetched_at.clone(),
+                        listings,
+                    });
+                }
+                Err(error) => {
+                    slot.note(&error);
+                    errors
+                        .entry(isin.clone())
+                        .or_default()
+                        .push((slot.source, error));
+                    still.push(isin);
+                }
+            }
+        }
+        remaining = still;
+    }
+    for isin in remaining {
+        let Some(errors) = errors.remove(&isin) else {
+            continue; // no resolver asked
+        };
+        let (source, message) = describe(&errors);
+        if errors.iter().all(|(_, e)| *e == ProviderError::NotFound) {
+            fetched.not_found.push((isin, source));
+        } else {
+            fetched.failures.push(RefreshFailure {
+                subject: isin,
+                source,
+                message,
+            });
+        }
+    }
+    found
+}
+
+/// Fetches the planned FX rates through the FX chain.
+fn fetch_rates(plan: &FxPlan, today: NaiveDate, providers: &Providers, fetched: &mut Fetched) {
+    if providers.fx.is_empty() {
+        return;
+    }
+    match providers
+        .fx
+        .first(|p| p.euro_rates(&plan.currencies, plan.from, today))
+    {
+        Ok((rates, source)) => {
+            fetched.rates = Some(RatesFetch {
+                source,
+                fetched_at: now_utc(),
+                rates,
+            });
+        }
+        Err(errors) => {
+            let (source, message) = describe(&errors);
+            fetched.failures.push(RefreshFailure {
+                subject: "FX rates".into(),
+                source,
+                message,
+            });
+        }
+    }
+}

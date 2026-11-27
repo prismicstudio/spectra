@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "spectra",
-  "version": "0.1.0",
+  "productName": "Spectra",
   "identifier": "com.prismicstudio.spectra",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -14,7 +13,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "spectra",
+        "title": "Spectra",
         "width": 1400,
         "height": 918,
         "center": true,

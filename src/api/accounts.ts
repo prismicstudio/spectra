@@ -1,0 +1,27 @@
+import { z } from "zod"
+
+import { command } from "@/lib/ipc"
+
+export const AccountSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+})
+
+export type Account = z.infer<typeof AccountSchema>
+
+export function listAccounts() {
+  return command("list_accounts", z.array(AccountSchema))
+}
+
+export function createAccount(name: string) {
+  return command("create_account", AccountSchema, { name })
+}
+
+export function renameAccount(id: Account["id"], name: string) {
+  return command("rename_account", AccountSchema, { id, name })
+}
+
+/** Deletes the Account with its Imports and Transactions. */
+export function deleteAccount(id: Account["id"]) {
+  return command("delete_account", z.null(), { id })
+}
