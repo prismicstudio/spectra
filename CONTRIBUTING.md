@@ -92,15 +92,20 @@ explains how to anonymise rows.
 
 ## Releasing (maintainers)
 
-1. Bump the version in `src-tauri/tauri.conf.json`, `Cargo.toml`
-   (`workspace.package.version`) and `package.json`.
-2. Tag the commit on `main` with the same version, e.g. `git tag v0.1.0`, and
-   push the tag.
-3. The Release workflow builds Windows, macOS (universal) and Linux installers
-   and attaches them to a **draft** GitHub Release. Check the assets, edit the
-   notes and publish the draft.
+The git tag is the only place a version lives. `Cargo.toml`, `package.json`
+and `src-tauri/tauri.conf.json` keep a `0.0.0` placeholder; do not bump them.
 
-Builds are unsigned for now.
+1. Tag the commit on `main` and push the tag:
+   - release: `git tag v0.1.0 && git push origin v0.1.0`
+   - release candidate: `git tag v0.1.0-rc.1 && git push origin v0.1.0-rc.1`
+2. The Release workflow writes the tag's version into the app, builds Windows,
+   macOS (universal) and Linux installers, and attaches them to a **draft**
+   GitHub Release named after the tag. Tags with a suffix after `-` (such as
+   `-rc.1`) are marked as pre-releases.
+3. Check the assets, edit the notes and publish the draft.
+
+Local builds (`bun run tauri dev` / `build`) report version `0.0.0`. Builds are
+unsigned for now.
 
 ### One-time setup for the CLA bot
 

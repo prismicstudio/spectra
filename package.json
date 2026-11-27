@@ -1,7 +1,7 @@
 {
   "name": "spectra",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.0.0",
   "type": "module",
   "packageManager": "bun@1.4.5",
   "engines": {

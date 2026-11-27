@@ -1,10 +1,14 @@
 name: Release
 
 # Builds unsigned installers for Windows, macOS (universal) and Linux on a
-# version tag (e.g. `v0.1.0`) and attaches them to a draft GitHub Release.
-# The tag must match the version in src-tauri/tauri.conf.json.
+# version tag (e.g. `v0.1.0`, or `v0.1.0-rc.1` for a pre-release) and attaches
+# them to a draft GitHub Release.
+#
+# The git tag is the single source of truth for the version: the repository
+# keeps a `0.0.0` placeholder, and this workflow writes the tag's version into
+# src-tauri/tauri.conf.json before building. Tags with a pre-release suffix
+# (anything after a `-`) are published as GitHub pre-releases.
 on:
-  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -66,6 +70,24 @@ jobs:
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
+      - name: Set app version from tag
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+            echo "::error::Tag '$TAG' is not a version tag like v1.2.3 or v1.2.3-rc.1"
+            exit 1
+          fi
+          VERSION="${BASH_REMATCH[1]}"
+          bun -e '
+            const path = "src-tauri/tauri.conf.json";
+            const config = JSON.parse(await Bun.file(path).text());
+            config.version = process.argv[1];
+            await Bun.write(path, JSON.stringify(config, null, 2) + "\n");
+          ' "$VERSION"
+          echo "Building version $VERSION"
+
       - name: Build and publish
         id: tauri
         uses: tauri-apps/tauri-action@action-v1.0.0
@@ -73,8 +95,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_SIGNING_IDENTITY: ${{ startsWith(matrix.platform, 'macos-') && '-' || '' }}
         with:
-          tagName: v__VERSION__
-          releaseName: v__VERSION__
+          tagName: ${{ github.ref_name }}
+          releaseName: ${{ github.ref_name }}
           releaseBody: |
             See the assets below to download this version.
 
@@ -83,7 +105,7 @@ jobs:
             an unsigned build.
             The Windows portable executable requires the Microsoft Edge WebView2 Runtime.
           releaseDraft: true
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generateReleaseNotes: true
           retryAttempts: 2
           args: ${{ matrix.args }}
@@ -119,7 +141,7 @@ jobs:
           $assetPath = Join-Path $env:RUNNER_TEMP $assetName
 
           Copy-Item -LiteralPath $binaryPath -Destination $assetPath
-          gh release upload "v$version" $assetPath --clobber
+          gh release upload "${{ github.ref_name }}" $assetPath --clobber
 
       - name: Release summary
         if: steps.tauri.outputs.releaseHtmlUrl != ''

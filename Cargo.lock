@@ -3746,7 +3746,7 @@ dependencies = [
 
 [[package]]
 name = "spectra"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "log",
  "serde",
@@ -3761,7 +3761,7 @@ dependencies = [
 
 [[package]]
 name = "spectra-core"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "chrono",
  "csv",
