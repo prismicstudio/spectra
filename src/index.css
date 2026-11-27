@@ -32,6 +32,8 @@
     --color-tx-internal: var(--tx-internal);
     --color-tx-unclassified: var(--tx-unclassified);
     --color-tx-unclassified-foreground: var(--tx-unclassified-foreground);
+    --color-window-close: var(--window-close);
+    --color-window-close-foreground: var(--window-close-foreground);
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -87,6 +89,8 @@
  *   faint tint, its background; the label stays in the foreground colour, so
  *   every chip reads at AA. Unclassified is a solid warning fill with its own
  *   text colour, so it stands out.
+ * - `--window-close` is the title bar's close button on hover (Windows and
+ *   Linux), the platform's red in both themes.
  */
 :root {
     --canvas: #f2f3f5;
@@ -145,6 +149,8 @@
     --sidebar-accent-foreground: #16181d;
     --sidebar-border: transparent;
     --sidebar-ring: #2d5bd7;
+    --window-close: #c42b1c;
+    --window-close-foreground: #ffffff;
 }
 
 /* Cool slate, not black: the canvas sits below the sheet, popovers above it. */
@@ -204,6 +210,8 @@
     --sidebar-accent-foreground: #e6e8ec;
     --sidebar-border: transparent;
     --sidebar-ring: #7b93ff;
+    --window-close: #c42b1c;
+    --window-close-foreground: #ffffff;
 }
 
 @layer base {

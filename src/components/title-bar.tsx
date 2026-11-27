@@ -67,7 +67,7 @@ function WindowControls() {
         label="Close"
         icon={X}
         onClick={run((win) => win.close())}
-        className="hover:bg-[#c42b1c] hover:text-white active:bg-[#c42b1c]/85"
+        className="hover:bg-window-close hover:text-window-close-foreground active:bg-window-close/85"
       />
     </div>
   )
