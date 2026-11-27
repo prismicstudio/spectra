@@ -25,11 +25,13 @@ impl Core {
         Self(Mutex::new(spectra))
     }
 
-    fn with<T>(&self, f: impl FnOnce(&Spectra) -> spectra_core::Result<T>) -> CommandResult<T> {
+    /// Runs `f` on the facade. Extension commands use this too.
+    pub fn with<T>(&self, f: impl FnOnce(&Spectra) -> spectra_core::Result<T>) -> CommandResult<T> {
         self.with_mut(|s| f(s))
     }
 
-    fn with_mut<T>(
+    /// [`Core::with`] for operations that need `&mut Spectra`.
+    pub fn with_mut<T>(
         &self,
         f: impl FnOnce(&mut Spectra) -> spectra_core::Result<T>,
     ) -> CommandResult<T> {
@@ -69,6 +71,45 @@ impl From<spectra_core::Error> for CommandError {
 }
 
 pub type CommandResult<T> = Result<T, CommandError>;
+
+/// The core's own commands, registered like any Extension's.
+pub(crate) fn core_commands<R: tauri::Runtime>() -> crate::CommandSet<R> {
+    crate::command_set![
+        list_accounts,
+        create_account,
+        rename_account,
+        preview_import,
+        commit_import,
+        list_imports,
+        list_transactions,
+        database_path,
+        backup_database,
+        restore_database,
+        delete_all_data,
+        delete_import,
+        delete_account,
+        raw_rows,
+        review_list,
+        set_override,
+        clear_override,
+        dividend_summary,
+        list_holdings,
+        allocation,
+        portfolio_summary,
+        value_history,
+        refresh_market_data,
+        holding_detail,
+        set_listing_override,
+        set_sector,
+        list_sectors,
+        market_settings,
+        set_eodhd_key,
+        set_price_provider_order,
+        settings,
+        set_base_currency,
+        set_offline_mode,
+    ]
+}
 
 /// Rebuilds the market-data providers from the stored settings (EODHD key,
 /// provider order). Run on open and whenever those settings may change.

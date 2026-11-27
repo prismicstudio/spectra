@@ -1,12 +1,14 @@
 mod commands;
+mod extension;
 
 use spectra_core::Spectra;
-use tauri::Manager;
 use tauri::webview::PageLoadEvent;
+use tauri::{Manager, Runtime};
 use tauri_plugin_log::{Target, TargetKind};
 use tauri_plugin_opener::OpenerExt;
 
-use commands::Core;
+pub use commands::{CommandError, CommandResult, Core};
+pub use extension::{AppExtension, CommandSet};
 
 /// File name of the database inside the app-data directory.
 const DATABASE_FILE: &str = "spectra.db";
@@ -39,76 +41,128 @@ fn external_navigation_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin
         .build()
 }
 
-fn open_core(app: &tauri::App) -> Result<Core, Box<dyn std::error::Error>> {
+/// Opens the facade with the given Extensions registered.
+type Opener<R> = Box<
+    dyn FnOnce(
+            &tauri::App<R>,
+            Vec<Box<dyn spectra_core::Extension>>,
+        ) -> Result<Spectra, Box<dyn std::error::Error>>
+        + Send,
+>;
+
+/// Opens (creating if needed) the database in the app-data directory.
+fn open_in_app_data<R: Runtime>(
+    app: &tauri::App<R>,
+    extensions: Vec<Box<dyn spectra_core::Extension>>,
+) -> Result<Spectra, Box<dyn std::error::Error>> {
     let dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(DATABASE_FILE);
     log::info!("opening database at {}", path.display());
-    let mut spectra = Spectra::open(path)?;
-    commands::configure_providers(&mut spectra)?;
-    Ok(Core::new(spectra))
+    Ok(Spectra::open_with(path, extensions)?)
 }
 
+/// Composes the app: the core's commands and state plus any Extensions
+/// (ADR 0005). The open-source build ([`run`]) registers none; a separate
+/// repository builds its own binary with `SpectraApp::new().extension(..).run()`.
+/// See `docs/extensions.md`.
+pub struct SpectraApp<R: Runtime> {
+    extensions: Vec<AppExtension<R>>,
+    open: Opener<R>,
+}
+
+impl<R: Runtime> Default for SpectraApp<R> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<R: Runtime> SpectraApp<R> {
+    pub fn new() -> Self {
+        Self {
+            extensions: Vec::new(),
+            open: Box::new(open_in_app_data),
+        }
+    }
+
+    /// Registers an Extension: its migrations run when the facade opens, its
+    /// commands join the invoke handler.
+    pub fn extension(mut self, extension: AppExtension<R>) -> Self {
+        self.extensions.push(extension);
+        self
+    }
+
+    /// Replaces how the facade is opened (default: `spectra.db` in the
+    /// app-data directory). `open` must pass the Extensions on to
+    /// [`Spectra::open_with`] or [`Spectra::open_in_memory_with`].
+    pub fn open_with(
+        mut self,
+        open: impl FnOnce(
+            &tauri::App<R>,
+            Vec<Box<dyn spectra_core::Extension>>,
+        ) -> Result<Spectra, Box<dyn std::error::Error>>
+        + Send
+        + 'static,
+    ) -> Self {
+        self.open = Box::new(open);
+        self
+    }
+
+    /// Adds the facade state and every command (core and Extensions) to
+    /// `builder`. Plugins, window setup and the context stay with the caller.
+    ///
+    /// # Panics
+    ///
+    /// When two command sets register the same command name.
+    pub fn configure(self, builder: tauri::Builder<R>) -> tauri::Builder<R> {
+        let mut core_extensions = Vec::new();
+        let mut sets = vec![commands::core_commands()];
+        for extension in self.extensions {
+            core_extensions.push(extension.core);
+            sets.extend(extension.commands);
+        }
+        let open = self.open;
+        builder
+            .invoke_handler(extension::combine(sets))
+            .setup(move |app| {
+                let mut spectra = open(app, core_extensions)?;
+                commands::configure_providers(&mut spectra)?;
+                app.manage(Core::new(spectra));
+                Ok(())
+            })
+    }
+}
+
+impl SpectraApp<tauri::Wry> {
+    /// Runs the desktop app with the standard plugins.
+    pub fn run(self) {
+        let builder = tauri::Builder::default()
+            .plugin(
+                tauri_plugin_log::Builder::new()
+                    .targets([
+                        Target::new(TargetKind::Stdout),
+                        Target::new(TargetKind::LogDir { file_name: None }),
+                        Target::new(TargetKind::Webview),
+                    ])
+                    .build(),
+            )
+            .plugin(tauri_plugin_opener::init())
+            .plugin(tauri_plugin_dialog::init())
+            .plugin(external_navigation_plugin());
+        self.configure(builder)
+            .on_page_load(|webview, payload| {
+                if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {
+                    log::info!("main webview finished loading");
+                    let _ = webview.window().show();
+                }
+            })
+            .run(tauri::generate_context!())
+            .expect("error while running tauri application");
+    }
+}
+
+/// The open-source app: core only, no Extensions.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(
-            tauri_plugin_log::Builder::new()
-                .targets([
-                    Target::new(TargetKind::Stdout),
-                    Target::new(TargetKind::LogDir { file_name: None }),
-                    Target::new(TargetKind::Webview),
-                ])
-                .build(),
-        )
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(external_navigation_plugin())
-        .setup(|app| {
-            app.manage(open_core(app)?);
-            Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
-            commands::list_accounts,
-            commands::create_account,
-            commands::rename_account,
-            commands::preview_import,
-            commands::commit_import,
-            commands::list_imports,
-            commands::list_transactions,
-            commands::database_path,
-            commands::backup_database,
-            commands::restore_database,
-            commands::delete_all_data,
-            commands::delete_import,
-            commands::delete_account,
-            commands::raw_rows,
-            commands::review_list,
-            commands::set_override,
-            commands::clear_override,
-            commands::dividend_summary,
-            commands::list_holdings,
-            commands::allocation,
-            commands::portfolio_summary,
-            commands::value_history,
-            commands::refresh_market_data,
-            commands::holding_detail,
-            commands::set_listing_override,
-            commands::set_sector,
-            commands::list_sectors,
-            commands::market_settings,
-            commands::set_eodhd_key,
-            commands::set_price_provider_order,
-            commands::settings,
-            commands::set_base_currency,
-            commands::set_offline_mode,
-        ])
-        .on_page_load(|webview, payload| {
-            if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {
-                log::info!("main webview finished loading");
-                let _ = webview.window().show();
-            }
-        })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+    SpectraApp::new().run();
 }
