@@ -1,0 +1,77 @@
+name: Misclassified import row
+description: An import gave a row the wrong Transaction Type, or left it Unclassified.
+title: "Misclassified row: "
+labels: ["needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Classification Rules are improved from real-world examples, so thank you
+        for sharing one.
+
+        **Anonymise before you paste.** Keep the header row and the description
+        text exactly as exported (that is what the rules match on), but:
+
+        - replace amounts and balances with made-up numbers (keep the format, e.g. `-123,45`);
+        - replace Order Ids with `00000000-0000-0000-0000-000000000000`;
+        - you may replace product names and ISINs with another instrument, unless the
+          row is about that specific instrument (e.g. a stock split or ISIN change);
+        - keep dates if they matter, otherwise shift them.
+  - type: dropdown
+    id: broker
+    attributes:
+      label: Broker
+      options:
+        - DEGIRO
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: export-language
+    attributes:
+      label: Export language
+      description: The language of the column headers in the export (e.g. Dutch, English, German).
+    validations:
+      required: true
+  - type: textarea
+    id: rows
+    attributes:
+      label: Anonymised rows
+      description: |
+        The header row plus every row that belongs to the same event (for a
+        Trade, all rows with the same Order Id; for a dividend, the dividend,
+        tax and currency rows), copied from the CSV opened in a text editor.
+      render: csv
+    validations:
+      required: true
+  - type: input
+    id: actual
+    attributes:
+      label: Transaction Type Spectra assigned
+      placeholder: "Unclassified"
+    validations:
+      required: true
+  - type: input
+    id: expected
+    attributes:
+      label: Transaction Type you expected
+      description: "Buy, Sell, Dividend, Dividend Tax, Fee, Deposit, Withdrawal, Interest, FX Conversion, Corporate Action or Internal."
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: What was this event?
+      description: In your own words, e.g. "a 4-for-1 stock split" or "interest paid on cash".
+  - type: input
+    id: version
+    attributes:
+      label: Spectra version
+      placeholder: "0.1.0"
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I removed or replaced amounts, balances, Order Ids and anything else that identifies me.
+          required: true

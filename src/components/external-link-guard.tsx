@@ -2,7 +2,6 @@
 
 import { useEffect } from "react"
 
-const DEBUG_EVENT_NAME = "ctui:debug"
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:", "tel:"])
 
 function isModifiedClick(event: MouseEvent) {
@@ -45,23 +44,6 @@ async function openExternalLink(href: string) {
   await openUrl(href)
 }
 
-function emitExternalLinkDebugEvent(href: string) {
-  if (typeof window === "undefined") {
-    return
-  }
-
-  window.dispatchEvent(
-    new CustomEvent(DEBUG_EVENT_NAME, {
-      detail: {
-        id: crypto.randomUUID(),
-        kind: "external-link",
-        href,
-        timestamp: new Date().toISOString(),
-      },
-    })
-  )
-}
-
 export function ExternalLinkGuard() {
   useEffect(() => {
     function handleClick(event: MouseEvent) {
@@ -86,7 +68,6 @@ export function ExternalLinkGuard() {
       }
 
       event.preventDefault()
-      emitExternalLinkDebugEvent(anchor.href)
       void openExternalLink(anchor.href)
     }
 
