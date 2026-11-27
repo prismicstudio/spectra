@@ -10,7 +10,7 @@ import { formatMoney, formatPercent } from "@/api/money"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMarketData } from "@/hooks/use-market-data"
-import { DIMENSIONS, sliceColors, sliceLabel } from "./dashboard-data"
+import { DIMENSIONS, sliceColors, sliceLabel } from "./allocation"
 import { LoadError, Notice } from "@/components/status-message"
 
 /**
