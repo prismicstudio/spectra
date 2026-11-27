@@ -187,7 +187,7 @@ function DetailView({
           sub={
             detail.yieldOnCost
               ? `${formatMoney(detail.yieldOnCost.trailingGross)} gross, last 12 months`
-              : "Needs an open position and Base Currency amounts"
+              : "Needs an open Holding and Base Currency amounts"
           }
         />
       </div>

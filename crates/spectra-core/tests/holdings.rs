@@ -89,7 +89,7 @@ fn only(holdings: Vec<Holding>) -> Holding {
 /// (quantity, Average Cost, cost value, Realized P/L) in one currency.
 fn figures(h: &Holding, base: bool) -> (Decimal, Money, Money, Money) {
     let basis = if base { &h.base } else { &h.trading };
-    let basis = basis.as_ref().expect("cost basis");
+    let basis = basis.as_ref().expect("cost");
     (
         h.quantity,
         basis.average_cost,

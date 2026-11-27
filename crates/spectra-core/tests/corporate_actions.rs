@@ -118,8 +118,8 @@ fn the_corporate_action(spectra: &Spectra) -> Transaction {
 
 /// (quantity, Average Cost, cost value) in the trading and the Base Currency.
 fn costs(h: &Holding) -> (Decimal, Money, Money, Money, Money) {
-    let trading = h.trading.as_ref().expect("trading cost basis");
-    let base = h.base.as_ref().expect("base cost basis");
+    let trading = h.trading.as_ref().expect("trading cost");
+    let base = h.base.as_ref().expect("base cost");
     (
         h.quantity,
         trading.average_cost,

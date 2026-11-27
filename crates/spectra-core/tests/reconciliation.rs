@@ -240,7 +240,7 @@ fn expected_holdings(path: &PathBuf) -> BTreeMap<String, Decimal> {
 }
 
 #[test]
-fn holdings_match_the_maintainers_expected_positions() {
+fn holdings_match_the_maintainers_expected_holdings() {
     let Some(expected_path) = reference_file(EXPECTED_HOLDINGS_FILE) else {
         return;
     };

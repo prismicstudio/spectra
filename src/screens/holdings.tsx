@@ -114,7 +114,7 @@ function HoldingsView() {
             checked={includeClosed}
             onCheckedChange={(checked) => setIncludeClosed(checked)}
           />
-          Show closed positions
+          Show closed Holdings
         </Label>
         <ToggleGroup
           value={[view]}
@@ -228,7 +228,7 @@ function HoldingsView() {
                     colSpan={9}
                     className="py-8 text-center text-muted-foreground"
                   >
-                    No open positions.
+                    No open Holdings.
                   </TableCell>
                 </TableRow>
               ) : (

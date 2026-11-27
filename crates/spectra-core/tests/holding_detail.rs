@@ -1,4 +1,4 @@
-//! Seam A: the Holding detail query — one position's Transactions,
+//! Seam A: the Holding detail query — one Holding's Transactions,
 //! Dividends, P/L and Yield on Cost — plus the Instrument's sector tag.
 
 mod common;

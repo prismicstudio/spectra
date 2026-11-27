@@ -1,23 +1,23 @@
-//! Holdings: positions replayed from an Account's Trades and Corporate
+//! Holdings: replayed from an Account's Trades and Corporate
 //! Actions, with Average Cost tracked in the Instrument's trading currency
 //! and in the Base Currency (the amounts actually settled, fees included,
 //! converted at the reference rate of the Trade date).
 //!
-//! Each Trade or Corporate Action becomes a [`Movement`] booked through
-//! [`cost_basis::book`], once per currency ([`Ledger`]). An ISIN change moves
+//! Each Trade or Corporate Action becomes a [`Change`] booked through
+//! [`cost_method::book`], once per currency ([`Ledger`]). An ISIN change moves
 //! the whole Holding (cost and Realized P/L) to the new Instrument.
 //! Portfolio Holdings sum the Account ones. A Holding whose Instrument has
 //! Unclassified Transactions carries a quantity warning: an unrecognised
 //! row may have changed it.
 
-mod cost_basis;
+mod cost_method;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use rust_decimal::RoundingStrategy;
 use serde::{Deserialize, Serialize};
 
-use cost_basis::{CostBasisMethod, Movement, Position};
+use cost_method::{Change, CostMethod, Held};
 
 use crate::market::{FxRates, Valuation};
 use crate::{
@@ -38,7 +38,7 @@ pub struct HoldingQuery {
 /// Cost figures of a Holding in one currency.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CostBasis {
+pub struct HoldingCost {
     /// Cost per unit held (4 decimals); zero when closed.
     pub average_cost: Money,
     /// Average Cost × quantity (cents).
@@ -60,10 +60,10 @@ pub struct Holding {
     pub closed: bool,
     /// In the trading currency; `None` if Trades used several currencies or
     /// fees could not be converted.
-    pub trading: Option<CostBasis>,
+    pub trading: Option<HoldingCost>,
     /// In the Base Currency (settled amounts at each Trade date's reference
     /// rate); `None` while a rate is missing.
-    pub base: Option<CostBasis>,
+    pub base: Option<HoldingCost>,
     /// An Unclassified Transaction concerns this Instrument (or an ISIN it
     /// had before), so the quantity may be wrong until it is reviewed.
     pub quantity_warning: bool,
@@ -98,7 +98,7 @@ impl Spectra {
             rates: &rates,
         };
         let (mut books, _) = replay(
-            CostBasisMethod::default(),
+            CostMethod::default(),
             &to_base,
             transactions,
             &mut |_, _| {},
@@ -166,7 +166,7 @@ impl Spectra {
         })?;
         let mut timeline = Timeline::new();
         let (_, mut splits) = replay(
-            CostBasisMethod::default(),
+            CostMethod::default(),
             to_base,
             transactions,
             &mut |day, books| {
@@ -204,17 +204,17 @@ impl ToBase<'_> {
     }
 }
 
-/// Position, cost and Realized P/L in one currency. `None` once the
+/// Quantity, cost and Realized P/L in one currency. `None` once the
 /// currency became ambiguous.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Ledger {
     currency: Currency,
-    position: Position,
+    held: Held,
     realized: Decimal,
 }
 
 impl Ledger {
-    fn cost_basis(&self) -> CostBasis {
+    fn cost(&self) -> HoldingCost {
         let money = |amount: Decimal, dp: u32| {
             Money::new(
                 amount
@@ -223,9 +223,9 @@ impl Ledger {
                 self.currency,
             )
         };
-        CostBasis {
-            average_cost: money(self.position.average_cost(), 4),
-            cost_value: money(self.position.cost, 2),
+        HoldingCost {
+            average_cost: money(self.held.average_cost(), 4),
+            cost_value: money(self.held.cost, 2),
             realized_pl: money(self.realized, 2),
         }
     }
@@ -253,8 +253,8 @@ impl Book {
             instrument: self.instrument,
             quantity: self.quantity.normalize(),
             closed: self.quantity.is_zero(),
-            trading: self.trading.map(|l| l.cost_basis()),
-            base: self.base.map(|l| l.cost_basis()),
+            trading: self.trading.map(|l| l.cost()),
+            base: self.base.map(|l| l.cost()),
             quantity_warning: self.quantity_warning,
             previous_isins: self.previous_isins,
             valuation: None,
@@ -272,7 +272,7 @@ enum Event {
 /// (Account, ISIN). `observe` sees the books after each event, with the
 /// day it happened. Also returns the splits booked, in order.
 fn replay(
-    method: CostBasisMethod,
+    method: CostMethod,
     to_base: &ToBase<'_>,
     transactions: Vec<Transaction>,
     observe: &mut dyn FnMut(chrono::NaiveDate, &BTreeMap<Key, Book>),
@@ -324,7 +324,7 @@ fn replay(
 }
 
 fn book_trade(
-    method: CostBasisMethod,
+    method: CostMethod,
     to_base: &ToBase<'_>,
     books: &mut BTreeMap<Key, Book>,
     transaction: Transaction,
@@ -362,7 +362,7 @@ fn book_trade(
 /// Corporate Action on nothing held changes nothing. Returns the split it
 /// was, if it changed the number of units.
 fn book_corporate_action(
-    method: CostBasisMethod,
+    method: CostMethod,
     books: &mut BTreeMap<Key, Book>,
     account: AccountId,
     mut action: CorporateAction,
@@ -388,11 +388,7 @@ fn book_corporate_action(
     let quantity = book.quantity - action.from.quantity + action.to.quantity;
     let requantify = |ledger: Option<Ledger>| {
         ledger.map(|mut ledger| {
-            cost_basis::book(
-                method,
-                &mut ledger.position,
-                Movement::Requantify { quantity },
-            );
+            cost_method::book(method, &mut ledger.held, Change::Requantify { quantity });
             ledger
         })
     };
@@ -433,27 +429,27 @@ fn merge(mut total: Book, book: Book) -> Book {
 fn empty(currency: Currency) -> Ledger {
     Ledger {
         currency,
-        position: Position::default(),
+        held: Held::default(),
         realized: Decimal::ZERO,
     }
 }
 
 /// Books one Trade whose signed net cash in the ledger's currency is `cash`.
-fn post(method: CostBasisMethod, mut ledger: Ledger, trade: &Trade, cash: Money) -> Option<Ledger> {
+fn post(method: CostMethod, mut ledger: Ledger, trade: &Trade, cash: Money) -> Option<Ledger> {
     if cash.currency != ledger.currency {
         return None;
     }
-    let movement = match trade.side {
-        TradeSide::Buy => Movement::Acquire {
+    let change = match trade.side {
+        TradeSide::Buy => Change::Acquire {
             quantity: trade.quantity,
             cost: -cash.amount,
         },
-        TradeSide::Sell => Movement::Dispose {
+        TradeSide::Sell => Change::Dispose {
             quantity: trade.quantity,
             proceeds: cash.amount,
         },
     };
-    ledger.realized += cost_basis::book(method, &mut ledger.position, movement);
+    ledger.realized += cost_method::book(method, &mut ledger.held, change);
     Some(ledger)
 }
 
@@ -535,8 +531,8 @@ fn add(a: Option<Ledger>, b: Option<Ledger>) -> Option<Ledger> {
     if a.currency != b.currency {
         return None;
     }
-    a.position.quantity += b.position.quantity;
-    a.position.cost += b.position.cost;
+    a.held.quantity += b.held.quantity;
+    a.held.cost += b.held.cost;
     a.realized += b.realized;
     Some(a)
 }

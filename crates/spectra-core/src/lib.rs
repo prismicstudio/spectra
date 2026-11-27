@@ -41,7 +41,7 @@ pub use dividends::{
 pub use error::{Error, Result};
 pub use extension::Extension;
 pub use holding_detail::{HoldingDetail, HoldingDetailQuery, HoldingDividend};
-pub use holdings::{CostBasis, Holding, HoldingQuery};
+pub use holdings::{Holding, HoldingCost, HoldingQuery};
 pub use import::{
     ImportFile, ImportId, ImportReport, ImportSummary, RawRow, ReportRow, ReportTransaction,
     TypeCount,

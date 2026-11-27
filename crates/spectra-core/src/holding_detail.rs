@@ -1,4 +1,4 @@
-//! The Holding detail: everything about one position — its Transactions,
+//! The Holding detail: everything about one Holding — its Transactions,
 //! Dividends received, Realized and Unrealized P/L and Yield on Cost.
 //! A Holding that changed ISIN keeps the history of its previous ISINs.
 
