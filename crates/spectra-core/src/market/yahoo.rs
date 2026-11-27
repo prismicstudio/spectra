@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, NaiveDate};
-use rust_decimal::prelude::FromPrimitive;
 use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use super::exchanges;
 use super::http::{self, HttpClient, HttpRequest};
@@ -124,8 +124,17 @@ struct Indicators {
 
 #[derive(Deserialize)]
 struct Quote {
+    /// JSON numbers, kept as their text so they never pass through a float.
     #[serde(default)]
-    close: Vec<Option<f64>>,
+    close: Vec<Option<Box<RawValue>>>,
+}
+
+/// A JSON number's text as a decimal (plain or in exponent notation).
+fn decimal(raw: &RawValue) -> Result<Decimal, ProviderError> {
+    let text = raw.get();
+    text.parse::<Decimal>()
+        .or_else(|_| Decimal::from_scientific(text))
+        .map_err(|e| ProviderError::Parse(format!("close {text}: {e}")))
 }
 
 /// Minor-unit currencies Yahoo quotes in, with their major currency.
@@ -159,9 +168,10 @@ fn series(
         .unwrap_or_default();
     let mut out: Vec<DailyClose> = Vec::new();
     for (timestamp, close) in result.timestamp.iter().zip(closes) {
-        let Some(close) = close.and_then(Decimal::from_f64) else {
+        let Some(close) = close else {
             continue;
         };
+        let close = decimal(&close)?;
         let date = DateTime::from_timestamp(timestamp + result.meta.gmtoffset, 0)
             .ok_or_else(|| ProviderError::Parse(format!("bad timestamp {timestamp}")))?
             .date_naive();
