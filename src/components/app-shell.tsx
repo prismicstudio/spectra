@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { NavLink } from "react-router"
 
 import { href, type NavItem, type Registry } from "@/app/registry"
+import { TitleBar } from "@/components/title-bar"
 import { cn } from "@/lib/utils"
 
 /**
@@ -10,10 +11,11 @@ import { cn } from "@/lib/utils"
  * registry (ADR 0005), so Extension nav items appear without changes.
  *
  * Layout vars, set on the shell root so every part lines up to them:
+ * - `--titlebar-height`: the window title bar across the top. It doubles as
+ *   the canvas margin above the sheet, so the sheet starts right below it.
  * - `--shell-header-height`: the sidebar header (wordmark) row and the slim
- *   screen header share this height. A title bar drawn above the shell can
- *   align to it.
- * - `--shell-gap`: canvas margin around the sheet.
+ *   screen header share this height and line up below the title bar.
+ * - `--shell-gap`: canvas margin right of and below the sheet.
  */
 export function AppShell({
   registry,
@@ -23,8 +25,8 @@ export function AppShell({
   children: ReactNode
 }) {
   return (
-    <div className="flex h-full flex-col bg-canvas text-foreground [--shell-gap:--spacing(2)] [--shell-header-height:--spacing(12)]">
-      {/* Title bar slot: a full-width bar on the canvas goes here. */}
+    <div className="flex h-full flex-col bg-canvas text-foreground [--shell-gap:--spacing(2)] [--shell-header-height:--spacing(12)] [--titlebar-height:--spacing(9)]">
+      <TitleBar />
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-56 shrink-0 flex-col px-3 pb-3">
           <SidebarHeader />
@@ -35,7 +37,7 @@ export function AppShell({
             className="mt-auto"
           />
         </aside>
-        <main className="flex min-w-0 flex-1 flex-col py-(--shell-gap) pr-(--shell-gap)">
+        <main className="flex min-w-0 flex-1 flex-col pr-(--shell-gap) pb-(--shell-gap)">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background shadow-xs">
             {children}
           </div>
@@ -55,12 +57,12 @@ export function ScreenHeader({ title }: { title: string }) {
 }
 
 /**
- * Wordmark row. Offset by the sheet's top margin and border so it lines up
- * with the screen header across the canvas.
+ * Wordmark row. Offset by the sheet's top border so it lines up with the
+ * screen header across the canvas.
  */
 function SidebarHeader() {
   return (
-    <div className="mt-[calc(var(--shell-gap)+1px)] mb-2 flex h-(--shell-header-height) shrink-0 items-center gap-2.5 px-2">
+    <div className="mt-px mb-2 flex h-(--shell-header-height) shrink-0 items-center gap-2.5 px-2">
       <SpectrumMark />
       <span className="text-[15px] font-semibold tracking-tight">Spectra</span>
     </div>
