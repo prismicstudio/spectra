@@ -11,8 +11,8 @@ use spectra_core::market::{
 use spectra_core::{
     Account, AccountId, Allocation, AllocationQuery, Currency, DividendQuery, DividendSummary,
     Holding, HoldingDetail, HoldingDetailQuery, HoldingQuery, ImportFile, ImportId, ImportReport,
-    ImportSummary, RawRow, RawRowId, Settings, Spectra, Transaction, TransactionQuery,
-    TransactionType,
+    ImportSummary, PortfolioQuery, PortfolioSummary, RawRow, RawRowId, Settings, Spectra,
+    Transaction, TransactionQuery, TransactionType, ValueHistory,
 };
 use tauri::State;
 
@@ -205,6 +205,19 @@ pub fn dividend_summary(
 #[tauri::command]
 pub fn list_holdings(core: State<'_, Core>, query: HoldingQuery) -> CommandResult<Vec<Holding>> {
     core.with(|s| s.list_holdings(&query))
+}
+
+#[tauri::command]
+pub fn portfolio_summary(
+    core: State<'_, Core>,
+    query: PortfolioQuery,
+) -> CommandResult<PortfolioSummary> {
+    core.with(|s| s.portfolio_summary(&query))
+}
+
+#[tauri::command]
+pub fn value_history(core: State<'_, Core>, query: PortfolioQuery) -> CommandResult<ValueHistory> {
+    core.with(|s| s.value_history(&query))
 }
 
 #[tauri::command]
