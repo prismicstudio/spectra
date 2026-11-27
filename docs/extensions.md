@@ -131,7 +131,14 @@ export const forecastUi: UiContribution = {
   divided from the next by a hairline, so render content, not a card. Its
   optional `placement` is `full` (default, whole width), or `main` / `side`
   for the wide and the 340px column of a shared row on wide windows (core's
-  value chart and Return and Capital pair up this way). Follow core's
+  value chart and Return and Capital pair up this way). Pairing follows
+  `order`, not adjacency: each `side` widget takes the side column of the
+  first `main` widget whose side column is still free, and `full` widgets
+  between them don't break a pair. So give an Extension's `side` widgets an
+  `order` above 30: one ordered before core's Return and Capital would take
+  its place beside the value chart and push Return and Capital down next to
+  an empty column. A `main` widget left without a `side` widget keeps its
+  side column empty. Follow core's
   widgets: load with `useMarketBound` so they refresh with market data.
 - Call Extension commands with `command(name, zodSchema, args)` from
   `src/lib/ipc.ts`, as core's API wrappers in `src/api/` do.
