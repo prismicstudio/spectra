@@ -5,8 +5,8 @@ Thank you for contributing to Spectra. This Contributor License Agreement
 Lorenzo de Jong ("Maintainer"), for your contributions. Why Spectra uses a CLA
 is explained in [ADR 0004](docs/adr/0004-agpl-license.md).
 
-You accept this Agreement by commenting on a pull request with the sentence
-requested by the CLA bot. It applies to that and every later Contribution you
+You accept this Agreement by commenting on a pull request that you accept it,
+when the Maintainer asks you to. It applies to that and every later Contribution you
 submit to the Spectra project.
 
 ## 1. Definitions

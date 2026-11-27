@@ -10,9 +10,9 @@ Spectra is licensed AGPL-3.0. Outside contributions require accepting the
 to relicense your contribution (you keep your copyright). The reasons are in
 [ADR 0004](docs/adr/0004-agpl-license.md).
 
-You do not have to do anything up front. On your first pull request the CLA bot
-comments with a link to the CLA; reply with the sentence it asks for and the
-check turns green. One signature covers all later pull requests.
+You do not have to do anything up front. On your first pull request the
+maintainer asks you to accept the CLA in a comment. One acceptance covers all
+later pull requests.
 
 ## Setup
 
@@ -106,23 +106,3 @@ and `src-tauri/tauri.conf.json` keep a `0.0.0` placeholder; do not bump them.
 
 Local builds (`bun run tauri dev` / `build`) report version `0.0.0`. Builds are
 unsigned for now.
-
-### One-time setup for the CLA bot
-
-The CLA check is a GitHub Actions workflow
-([CLA Assistant Lite](https://github.com/contributor-assistant/github-action),
-`.github/workflows/cla.yml`). It needs no external service, but a maintainer
-must activate it once on GitHub:
-
-1. Make sure `CLA.md` is on the `main` branch (the bot links to it there).
-2. Under _Settings > Actions > General > Workflow permissions_, choose
-   _Read and write permissions_, so the workflow can comment on pull requests
-   and store signatures.
-3. Create the signatures branch:
-   `git switch --orphan cla-signatures && git commit --allow-empty -m "chore: CLA signatures" && git push -u origin cla-signatures`.
-   The bot writes `signatures/version1/cla.json` there.
-4. Under _Settings > Branches_, add a rule for `main` that requires the `cla`
-   check (alongside the CI `check` job).
-
-If you change `CLA.md` materially, bump the signatures path
-(`signatures/version2/cla.json`) so contributors sign the new version.
