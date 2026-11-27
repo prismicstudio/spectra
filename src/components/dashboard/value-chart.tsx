@@ -1,0 +1,216 @@
+import { useId, useMemo, useState } from "react"
+import { Area, AreaChart, CartesianGrid, Line, XAxis, YAxis } from "recharts"
+
+import { valueHistory } from "@/api/portfolio"
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useMarketBound } from "@/hooks/use-market-bound"
+import { chartRows, RANGES, rangeStart, type Range } from "./chart-range"
+import { LoadError, Notice } from "@/components/status-message"
+
+const chartConfig = {
+  value: { label: "Portfolio value", color: "var(--chart-1)" },
+  netInvested: { label: "Net invested", color: "var(--chart-3)" },
+} satisfies ChartConfig
+
+const RANGE_ITEMS = RANGES.map((r) => ({ value: r, label: r }))
+
+const loadHistory = () => valueHistory()
+
+const shortDate = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+  year: "2-digit",
+})
+const longDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" })
+
+function parseIso(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number)
+  return new Date(y, m - 1, d)
+}
+
+function currencyFormat(currency: string, fractionDigits: number) {
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    })
+  } catch {
+    return new Intl.NumberFormat(undefined, {
+      maximumFractionDigits: fractionDigits,
+    })
+  }
+}
+
+/**
+ * Dashboard widget: daily Portfolio value as a filled area against net
+ * invested capital (Deposits − Withdrawals) as a dashed step line.
+ */
+export function ValueChart() {
+  const [range, setRange] = useState<Range>("1Y")
+  const { data, error } = useMarketBound(loadHistory)
+  const rows = useMemo(
+    () => (data ? chartRows(data.points, rangeStart(range, new Date())) : []),
+    [data, range]
+  )
+  const hasGap = rows.some((r) => r.value === null)
+  const currency = data?.baseCurrency ?? "EUR"
+  const axis = useMemo(() => currencyFormat(currency, 0), [currency])
+  const exact = useMemo(() => currencyFormat(currency, 2), [currency])
+  const fillId = `value-fill-${useId().replace(/:/g, "")}`
+
+  return (
+    <div className="flex flex-col">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div>
+          <h2 className="text-sm font-medium">Value and net invested</h2>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[13px] text-muted-foreground">
+            <span>Daily, in {data?.baseCurrency ?? "the Base Currency"}</span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-0.5 w-3 rounded-full bg-chart-1" aria-hidden />
+              Value
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span
+                className="w-3 border-t-[1.5px] border-dashed border-chart-3"
+                aria-hidden
+              />
+              Net invested
+            </span>
+          </p>
+        </div>
+        <SegmentedControl
+          items={RANGE_ITEMS}
+          value={range}
+          onValueChange={setRange}
+          aria-label="Range"
+        />
+      </div>
+      {error ? (
+        <LoadError what="the value history" error={error} />
+      ) : !data ? (
+        <Skeleton className="h-72 w-full" aria-busy />
+      ) : rows.length === 0 ? (
+        <div className="flex h-72 items-center justify-center rounded-md border border-dashed text-[13px] text-muted-foreground">
+          Nothing in this range yet.
+        </div>
+      ) : (
+        <>
+          <ChartContainer
+            config={chartConfig}
+            className="aspect-auto h-72 w-full"
+          >
+            <AreaChart data={rows} margin={{ left: 0, right: 0, top: 8 }}>
+              <defs>
+                <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+                  <stop
+                    offset="0%"
+                    stopColor="var(--color-value)"
+                    stopOpacity={0.18}
+                  />
+                  <stop
+                    offset="100%"
+                    stopColor="var(--color-value)"
+                    stopOpacity={0}
+                  />
+                </linearGradient>
+              </defs>
+              <CartesianGrid vertical={false} strokeDasharray="2 4" />
+              <XAxis
+                dataKey="date"
+                tickLine={false}
+                axisLine={false}
+                minTickGap={48}
+                tickFormatter={(d: string) => shortDate.format(parseIso(d))}
+              />
+              <YAxis
+                tickLine={false}
+                axisLine={false}
+                width={72}
+                domain={["auto", "auto"]}
+                tickFormatter={(v: number) => axis.format(v)}
+              />
+              <ChartTooltip
+                content={
+                  <ChartTooltipContent
+                    indicator="line"
+                    labelFormatter={(label) =>
+                      longDate.format(parseIso(String(label)))
+                    }
+                    formatter={(value, name, item) => (
+                      <TooltipRow
+                        label={
+                          chartConfig[name as keyof typeof chartConfig]
+                            ?.label ?? String(name)
+                        }
+                        color={item.color}
+                        value={
+                          value == null
+                            ? "Unknown"
+                            : exact.format(Number(value))
+                        }
+                      />
+                    )}
+                  />
+                }
+              />
+              <Area
+                dataKey="value"
+                type="monotone"
+                stroke="var(--color-value)"
+                strokeWidth={1.75}
+                fill={`url(#${fillId})`}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+              <Line
+                dataKey="netInvested"
+                type="stepAfter"
+                stroke="var(--color-netInvested)"
+                strokeWidth={1.25}
+                strokeDasharray="3 3"
+                dot={false}
+                isAnimationActive={false}
+              />
+            </AreaChart>
+          </ChartContainer>
+          {hasGap && (
+            <Notice className="mt-3">
+              Gaps are days when a Holding had no price or exchange rate yet.
+            </Notice>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function TooltipRow({
+  label,
+  color,
+  value,
+}: {
+  label: string
+  color: string | undefined
+  value: string
+}) {
+  return (
+    <div className="flex w-full items-center gap-2">
+      <span
+        className="h-2.5 w-1 shrink-0 rounded-[2px]"
+        style={{ backgroundColor: color }}
+        aria-hidden
+      />
+      <span className="flex-1 text-muted-foreground">{label}</span>
+      <span className="font-medium text-foreground">{value}</span>
+    </div>
+  )
+}

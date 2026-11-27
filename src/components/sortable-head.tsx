@@ -80,13 +80,19 @@ export function SortableHead<K extends string>({
         type="button"
         onClick={() => onSort(column)}
         className={cn(
-          "inline-flex items-center gap-1 hover:text-foreground",
+          "group/sort inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60",
+          active && "text-foreground",
           className?.includes("text-right") && "flex-row-reverse"
         )}
       >
         {children}
         <Icon
-          className={cn("size-3.5", !active && "text-muted-foreground/50")}
+          aria-hidden
+          className={cn(
+            "size-3",
+            !active &&
+              "opacity-0 transition-opacity group-hover/sort:opacity-50 group-focus-visible/sort:opacity-50"
+          )}
         />
       </button>
     </TableHead>

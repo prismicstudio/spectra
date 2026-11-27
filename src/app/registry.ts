@@ -22,13 +22,22 @@ export interface NavItem {
   order: number
 }
 
-/** A self-loading card stacked on the Dashboard. */
+/**
+ * Where a Dashboard widget sits on wide windows: across the whole Dashboard
+ * (`full`), or in the wide main column (`main`) with a `side` widget in the
+ * narrow column beside it. Narrow windows stack everything full width.
+ */
+export type DashboardPlacement = "full" | "main" | "side"
+
+/** A self-loading section stacked on the Dashboard. */
 export interface DashboardWidget {
   /** Unique id; Extensions prefix theirs with the Extension id. */
   id: string
   component: ComponentType
   /** Position on the Dashboard, ascending. Core uses multiples of 10. */
   order: number
+  /** Defaults to `full`. */
+  placement?: DashboardPlacement
 }
 
 /**

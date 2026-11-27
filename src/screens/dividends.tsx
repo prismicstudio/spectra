@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
+import { HandCoinsIcon } from "lucide-react"
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 
 import {
@@ -9,18 +10,11 @@ import {
   type DividendSummary,
 } from "@/api/dividends"
 import { formatMoney, formatPercent, type Money } from "@/api/money"
+import { LoadError } from "@/components/status-message"
+import { EmptyState } from "@/components/empty-state"
 import { RequiresImports } from "@/components/requires-imports"
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import {
   ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
@@ -33,7 +27,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useMarketData } from "@/hooks/use-market-data"
 
 export function DividendsScreen() {
@@ -62,44 +57,70 @@ function Dividends() {
 
   if (loadError) {
     return (
-      <p className="p-6 text-sm text-destructive">
-        Could not load Dividends: {loadError.message}
-      </p>
+      <LoadError
+        what="Dividends"
+        error={loadError}
+        className="px-sheet py-section"
+      />
     )
   }
-  if (summary === undefined) return null
+  if (summary === undefined) return <DividendsSkeleton />
   if (summary.allTime.length === 0) {
     return (
-      <p className="p-6 text-sm text-muted-foreground">
-        No Dividends in your Imports yet.
-      </p>
+      <EmptyState
+        icon={HandCoinsIcon}
+        title="No Dividends yet"
+        description="Dividends show up here once an Import contains a Dividend payment."
+      />
     )
   }
 
   return (
-    <div className="flex flex-col gap-4 p-4 lg:p-6">
-      <div className="grid gap-4 md:grid-cols-3">
-        <TotalsCard
+    <div className="flex flex-col">
+      <section
+        aria-label="Totals"
+        className="grid divide-y border-b md:grid-cols-3 md:divide-x md:divide-y-0"
+      >
+        <Totals
           title="This year"
           amounts={summary.thisYear}
           base={summary.thisYearBase}
           baseCurrency={summary.baseCurrency}
         />
-        <TotalsCard
+        <Totals
           title="Last year"
           amounts={summary.lastYear}
           base={summary.lastYearBase}
           baseCurrency={summary.baseCurrency}
         />
-        <TotalsCard
+        <Totals
           title="All time"
           amounts={summary.allTime}
           base={summary.allTimeBase}
           baseCurrency={summary.baseCurrency}
         />
-      </div>
+      </section>
       <DividendChart summary={summary} />
       <InstrumentTable summary={summary} />
+    </div>
+  )
+}
+
+/** Placeholder shapes of the totals, chart and table while loading. */
+function DividendsSkeleton() {
+  return (
+    <div aria-busy className="flex flex-col">
+      <div className="grid gap-6 border-b px-sheet py-section md:grid-cols-3">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex flex-col gap-2">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-8 w-36" />
+          </div>
+        ))}
+      </div>
+      <div className="border-b px-sheet py-section">
+        <Skeleton className="h-72 w-full" />
+      </div>
     </div>
   )
 }
@@ -108,7 +129,7 @@ function Dividends() {
  * Net Dividends in the Base Currency (each at the ECB rate of its date),
  * with the amounts per original currency below.
  */
-function TotalsCard({
+function Totals({
   title,
   amounts,
   base,
@@ -120,43 +141,45 @@ function TotalsCard({
   baseCurrency: string
 }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardDescription>
-          {title} · net in {baseCurrency}
-        </CardDescription>
-        {amounts.length === 0 ? (
-          <CardTitle className="text-2xl text-muted-foreground">None</CardTitle>
-        ) : base ? (
-          <CardTitle className="text-2xl font-semibold tabular-nums">
-            {formatMoney(base.net)}
-          </CardTitle>
-        ) : (
-          <CardTitle
-            className="text-2xl text-muted-foreground"
-            title="An exchange rate is missing; refresh market data (or leave Offline Mode)."
-          >
-            —
-          </CardTitle>
-        )}
-        {base && amounts.length > 0 ? (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            Gross {formatMoney(base.gross)} · Withholding Tax{" "}
-            {formatMoney(base.withholdingTax)}
-          </span>
-        ) : null}
-      </CardHeader>
-      <CardContent className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {amounts.map((a) => (
-          <div key={a.net.currency} className="tabular-nums">
-            Paid in {a.net.currency}: net {formatMoney(a.net)} · gross{" "}
-            {formatMoney(a.gross)} · Withholding Tax{" "}
-            {formatMoney(a.withholdingTax)}
-            <Settled settled={a.settled} />
-          </div>
-        ))}
-      </CardContent>
-    </Card>
+    <div className="flex min-w-0 flex-col px-sheet py-section">
+      <h2 className="text-[13px] text-muted-foreground">
+        {title} · net in {baseCurrency}
+      </h2>
+      {amounts.length === 0 ? (
+        <p className="mt-1 text-[28px] leading-tight font-semibold tracking-tight text-muted-foreground">
+          None
+        </p>
+      ) : base ? (
+        <p className="mt-1 text-[28px] leading-tight font-semibold tracking-tight">
+          {formatMoney(base.net)}
+        </p>
+      ) : (
+        <p
+          className="mt-1 text-[28px] leading-tight font-semibold tracking-tight text-muted-foreground"
+          title="An exchange rate is missing; refresh market data (or leave Offline Mode)."
+        >
+          —
+        </p>
+      )}
+      {base && amounts.length > 0 ? (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Gross {formatMoney(base.gross)} · Withholding Tax{" "}
+          {formatMoney(base.withholdingTax)}
+        </p>
+      ) : null}
+      {amounts.length > 0 ? (
+        <ul className="mt-3 flex flex-col gap-1 border-t border-dashed pt-3 text-xs text-muted-foreground">
+          {amounts.map((a) => (
+            <li key={a.net.currency}>
+              Paid in {a.net.currency}: net {formatMoney(a.net)} · gross{" "}
+              {formatMoney(a.gross)} · Withholding Tax{" "}
+              {formatMoney(a.withholdingTax)}
+              <Settled settled={a.settled} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   )
 }
 
@@ -166,11 +189,16 @@ function Settled({ settled }: { settled: Money[] }) {
 }
 
 const chartConfig = {
-  net: { label: "Net Dividend", color: "var(--chart-2)" },
-  withholdingTax: { label: "Withholding Tax", color: "var(--chart-4)" },
+  net: { label: "Net Dividend", color: "var(--tx-dividend)" },
+  withholdingTax: { label: "Withholding Tax", color: "var(--tx-dividend-tax)" },
 } satisfies ChartConfig
 
 type Granularity = "month" | "year"
+
+const GRANULARITIES = [
+  { value: "month", label: "Month" },
+  { value: "year", label: "Year" },
+] as const satisfies readonly { value: Granularity; label: string }[]
 
 function DividendChart({ summary }: { summary: DividendSummary }) {
   const currencies = summary.allTime.map((a) => a.net.currency)
@@ -188,66 +216,76 @@ function DividendChart({ summary }: { summary: DividendSummary }) {
   )
 
   return (
-    <Card>
-      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+    <section className="border-b px-sheet py-section">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div>
-          <CardTitle>Dividends per {granularity}</CardTitle>
-          <CardDescription>
-            Net Dividend and Withholding Tax in {currency}, the currency paid
-          </CardDescription>
+          <h2 className="text-sm font-medium">Dividends per {granularity}</h2>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[13px] text-muted-foreground">
+            <span>In {currency}, the currency paid</span>
+            <LegendSwatch {...chartConfig.net} />
+            <LegendSwatch {...chartConfig.withholdingTax} />
+          </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {currencies.length > 1 && (
-            <ToggleGroup
-              value={[currency]}
-              onValueChange={(value: string[]) =>
-                value[0] && setCurrency(value[0])
-              }
-              variant="outline"
-              size="sm"
-            >
-              {currencies.map((c) => (
-                <ToggleGroupItem key={c} value={c}>
-                  {c}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          )}
-          <ToggleGroup
-            value={[granularity]}
-            onValueChange={(value: string[]) =>
-              value[0] && setGranularity(value[0] as Granularity)
-            }
-            variant="outline"
-            size="sm"
-          >
-            <ToggleGroupItem value="month">Month</ToggleGroupItem>
-            <ToggleGroupItem value="year">Year</ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <ChartContainer
-          config={chartConfig}
-          className="aspect-auto h-72 w-full"
-        >
-          <BarChart data={data}>
-            <CartesianGrid vertical={false} />
-            <XAxis dataKey="period" tickLine={false} axisLine={false} />
-            <YAxis tickLine={false} axisLine={false} width={48} />
-            <ChartTooltip content={<ChartTooltipContent />} />
-            <ChartLegend content={<ChartLegendContent />} />
-            <Bar dataKey="net" stackId="dividend" fill="var(--color-net)" />
-            <Bar
-              dataKey="withholdingTax"
-              stackId="dividend"
-              fill="var(--color-withholdingTax)"
-              radius={[4, 4, 0, 0]}
+            <SegmentedControl
+              items={currencies.map((c) => ({ value: c, label: c }))}
+              value={currency}
+              onValueChange={setCurrency}
+              aria-label="Currency"
             />
-          </BarChart>
-        </ChartContainer>
-      </CardContent>
-    </Card>
+          )}
+          <SegmentedControl
+            items={GRANULARITIES}
+            value={granularity}
+            onValueChange={setGranularity}
+            aria-label="Period"
+          />
+        </div>
+      </div>
+      <ChartContainer config={chartConfig} className="aspect-auto h-72 w-full">
+        <BarChart data={data} margin={{ left: 0, right: 0, top: 8 }}>
+          <CartesianGrid vertical={false} strokeDasharray="2 4" />
+          <XAxis
+            dataKey="period"
+            tickLine={false}
+            axisLine={false}
+            minTickGap={24}
+          />
+          <YAxis tickLine={false} axisLine={false} width={48} />
+          <ChartTooltip
+            cursor={{ fill: "var(--muted)" }}
+            content={<ChartTooltipContent />}
+          />
+          <Bar
+            dataKey="net"
+            stackId="dividend"
+            fill="var(--color-net)"
+            isAnimationActive={false}
+          />
+          <Bar
+            dataKey="withholdingTax"
+            stackId="dividend"
+            fill="var(--color-withholdingTax)"
+            radius={[3, 3, 0, 0]}
+            isAnimationActive={false}
+          />
+        </BarChart>
+      </ChartContainer>
+    </section>
+  )
+}
+
+function LegendSwatch({ label, color }: { label: string; color: string }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <span
+        aria-hidden
+        style={{ backgroundColor: color }}
+        className="size-2 rounded-[2px]"
+      />
+      {label}
+    </span>
   )
 }
 
@@ -300,9 +338,12 @@ function periodRange(first: string, last: string, granularity: Granularity) {
 
 function InstrumentTable({ summary }: { summary: DividendSummary }) {
   return (
-    <div className="overflow-hidden rounded-lg border">
-      <Table>
-        <TableHeader className="bg-muted">
+    <section aria-labelledby="by-instrument" className="pt-6 pb-2">
+      <h2 id="by-instrument" className="mb-2 px-sheet text-sm font-medium">
+        By Instrument
+      </h2>
+      <Table flush>
+        <TableHeader>
           <TableRow>
             <TableHead>Instrument</TableHead>
             <TableHead className="text-right">Dividends</TableHead>
@@ -328,17 +369,17 @@ function InstrumentTable({ summary }: { summary: DividendSummary }) {
                   </span>
                 </div>
               </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {row.dividends}
+              <TableCell className="text-right">{row.dividends}</TableCell>
+              <TableCell className="text-muted-foreground">
+                {row.lastPaid}
               </TableCell>
-              <TableCell className="tabular-nums">{row.lastPaid}</TableCell>
               <MoneyCell values={row.amounts.map((a) => a.gross)} />
               <MoneyCell values={row.amounts.map((a) => a.withholdingTax)} />
               <MoneyCell values={row.amounts.map((a) => a.net)} />
               <MoneyCell values={row.amounts.flatMap((a) => a.settled)} />
               <MoneyCell values={row.base ? [row.base.net] : []} />
               <TableCell
-                className="text-right tabular-nums"
+                className="text-right"
                 title={
                   row.yieldOnCost
                     ? `${formatMoney(row.yieldOnCost.trailingGross)} gross, last 12 months`
@@ -351,13 +392,13 @@ function InstrumentTable({ summary }: { summary: DividendSummary }) {
           ))}
         </TableBody>
       </Table>
-    </div>
+    </section>
   )
 }
 
 function MoneyCell({ values }: { values: Money[] }) {
   return (
-    <TableCell className="text-right tabular-nums">
+    <TableCell className="text-right">
       {values.map((m) => (
         <div key={m.currency}>{formatMoney(m)}</div>
       ))}

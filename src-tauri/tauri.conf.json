@@ -16,8 +16,11 @@
         "title": "Spectra",
         "width": 1400,
         "height": 918,
+        "minWidth": 960,
+        "minHeight": 600,
         "center": true,
-        "visible": false
+        "visible": false,
+        "decorations": false
       }
     ],
     "security": {

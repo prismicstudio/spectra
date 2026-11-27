@@ -7,15 +7,8 @@ import {
   setOfflineMode,
   type Settings,
 } from "@/api/settings"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Label } from "@/components/ui/label"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import {
   Select,
   SelectContent,
@@ -23,12 +16,43 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+  SettingRow,
+  SettingRows,
+  SettingsSection,
+} from "@/components/settings-section"
+import { ErrorMessage } from "@/components/status-message"
+import { type Theme, useTheme } from "@/components/theme-provider"
 import { invalidate, refresh } from "@/hooks/use-market-data"
 
 const currencyItems = BASE_CURRENCIES.map((c) => ({ label: c, value: c }))
 
-/** Base Currency and Offline Mode. */
-export function GeneralCard() {
+const themeItems: { value: Theme; label: string }[] = [
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+  { value: "system", label: "System" },
+]
+
+/** Light, Dark or following the system; the `d` key toggles it too. */
+function ThemeSetting() {
+  const { theme, setTheme } = useTheme()
+  return (
+    <SettingRow
+      label="Theme"
+      hint="System follows your desktop. Press D anywhere to switch between light and dark."
+    >
+      <SegmentedControl
+        items={themeItems}
+        value={theme}
+        onValueChange={setTheme}
+        aria-label="Theme"
+      />
+    </SettingRow>
+  )
+}
+
+/** Theme, Base Currency and Offline Mode. */
+export function GeneralSettings() {
   const [settings, setSettings] = useState<Settings>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
@@ -67,17 +91,16 @@ export function GeneralCard() {
     })
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>General</CardTitle>
-        <CardDescription>
-          The Base Currency your Portfolio is reported in, and whether Spectra
-          may use the network.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Base Currency</span>
+    <SettingsSection
+      title="General"
+      description="How Spectra looks, the Base Currency your Portfolio is reported in, and whether Spectra may use the network."
+    >
+      <SettingRows>
+        <ThemeSetting />
+        <SettingRow
+          label="Base Currency"
+          hint="Holdings and Dividends are converted at ECB reference rates: costs and Dividends at the rate of their date, market values at the latest rate."
+        >
           <Select
             items={currencyItems}
             value={settings?.baseCurrency ?? null}
@@ -87,7 +110,7 @@ export function GeneralCard() {
             }}
             disabled={pending || !settings}
           >
-            <SelectTrigger className="w-32" aria-label="Base Currency">
+            <SelectTrigger className="w-28" aria-label="Base Currency">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -98,29 +121,21 @@ export function GeneralCard() {
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">
-            Holdings and Dividends are converted at ECB reference rates: costs
-            and Dividends at the rate of their date, market values at the latest
-            rate.
-          </p>
-        </div>
-        <div className="flex flex-col gap-1">
-          <Label className="flex items-center gap-2 text-sm font-medium">
-            <Checkbox
-              checked={settings?.offlineMode ?? false}
-              disabled={pending || !settings}
-              onCheckedChange={(checked) => changeOffline(checked)}
-            />
-            Offline Mode
-          </Label>
-          <p className="text-xs text-muted-foreground">
-            Spectra contacts no service at all and works from the prices and
-            exchange rates it already stored.
-          </p>
-        </div>
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      </CardContent>
-    </Card>
+        </SettingRow>
+        <SettingRow
+          label="Offline Mode"
+          hint="Spectra contacts no service at all and works from the prices and exchange rates it already stored."
+        >
+          <Checkbox
+            aria-label="Offline Mode"
+            checked={settings?.offlineMode ?? false}
+            disabled={pending || !settings}
+            onCheckedChange={(checked) => changeOffline(checked)}
+          />
+        </SettingRow>
+      </SettingRows>
+      {error ? <ErrorMessage>{error}</ErrorMessage> : null}
+    </SettingsSection>
   )
 }
 
@@ -153,30 +168,28 @@ const services = [
 ]
 
 /** Which services Spectra contacts and what it sends them. */
-export function PrivacyCard() {
+export function PrivacySettings() {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Privacy &amp; data sources</CardTitle>
-        <CardDescription>
-          Your transactions, quantities and amounts never leave this computer.
-          Spectra has no telemetry, no analytics and no account. Only these
-          services are contacted, never in Offline Mode:
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <ul className="divide-y rounded-lg border text-sm">
-          {services.map((s) => (
-            <li key={s.name} className="flex flex-col gap-0.5 px-3 py-2">
-              <span className="font-medium">{s.name}</span>
-              <span className="text-muted-foreground">{s.purpose}</span>
+    <SettingsSection
+      title="Privacy and data sources"
+      description="Your transactions, quantities and amounts never leave this computer. Spectra has no telemetry, no analytics and no account. Only these services are contacted, never in Offline Mode."
+    >
+      <dl className="flex flex-col text-[13px]">
+        {services.map((s) => (
+          <div
+            key={s.name}
+            className="grid gap-x-8 gap-y-0.5 border-b border-dashed py-2.5 first:pt-0 last:border-b-0 last:pb-0 sm:grid-cols-[200px_minmax(0,1fr)]"
+          >
+            <dt className="font-medium">{s.name}</dt>
+            <dd className="flex flex-col gap-0.5">
+              <span>{s.purpose}</span>
               <span className="text-xs text-muted-foreground">
                 Sent: {s.sent}
               </span>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </SettingsSection>
   )
 }

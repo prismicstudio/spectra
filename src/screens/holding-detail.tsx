@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { Link, useParams, useSearchParams } from "react-router"
-import { ArrowLeftIcon, TriangleAlertIcon } from "lucide-react"
+import { ChevronLeftIcon } from "lucide-react"
 
 import {
   holdingDetail,
@@ -10,16 +10,10 @@ import {
 } from "@/api/holding-detail"
 import { setListingOverride, type Listing } from "@/api/market"
 import { formatMoney, formatPercent, signTone, type Money } from "@/api/money"
-import { transactionTypeLabels } from "@/api/transactions"
-import { Badge } from "@/components/ui/badge"
+import { LoadError } from "@/components/status-message"
+import { QuantityWarning } from "@/components/quantity-warning"
+import { TransactionTypeChip } from "@/components/transaction-type-chip"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -28,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
   TableBody,
@@ -66,18 +61,25 @@ export function HoldingDetailScreen() {
   }, [isin, account, market.version, reload])
 
   return (
-    <div className="flex flex-col gap-4 p-4 lg:p-6">
-      <div>
-        <Button variant="ghost" size="sm" render={<Link to="/holdings" />}>
-          <ArrowLeftIcon />
+    <div className="flex flex-col pb-6">
+      <div className="px-sheet pt-4">
+        <Link
+          to="/holdings"
+          className="-ml-1 inline-flex items-center gap-0.5 rounded-sm text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          <ChevronLeftIcon aria-hidden className="size-4" />
           Holdings
-        </Button>
+        </Link>
       </div>
       {loadError ? (
-        <p className="text-sm text-destructive">
-          Could not load this Holding: {loadError.message}
-        </p>
-      ) : detail === undefined ? null : (
+        <LoadError
+          what="this Holding"
+          error={loadError}
+          className="px-sheet pt-4"
+        />
+      ) : detail === undefined ? (
+        <DetailSkeleton />
+      ) : (
         <DetailView detail={detail} onChanged={() => setReload((n) => n + 1)} />
       )}
     </div>
@@ -95,9 +97,9 @@ function DetailView({
   const valuation = holding.valuation
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4 px-sheet pt-3 pb-6">
         <div className="flex flex-col gap-1">
-          <h2 className="text-xl font-semibold">
+          <h2 className="text-[22px] leading-tight font-semibold tracking-tight">
             {holding.instrument.name}
             {holding.closed ? (
               <span className="ml-2 text-sm font-normal text-muted-foreground">
@@ -105,7 +107,7 @@ function DetailView({
               </span>
             ) : null}
           </h2>
-          <span className="text-sm text-muted-foreground">
+          <span className="text-[13px] text-muted-foreground">
             {holding.instrument.isin}
             {holding.previousIsins.length > 0
               ? ` (was ${holding.previousIsins.join(", ")})`
@@ -113,19 +115,7 @@ function DetailView({
             {holding.accountId === null ? " · Portfolio" : null}
           </span>
           {holding.quantityWarning ? (
-            <Badge
-              variant="destructive"
-              className="mt-1 w-fit"
-              render={
-                <Link
-                  to="/transactions"
-                  title="An unclassified row concerns this Instrument. Review it under Transactions."
-                />
-              }
-            >
-              <TriangleAlertIcon />
-              Quantities may be wrong
-            </Badge>
+            <QuantityWarning className="mt-1" />
           ) : null}
         </div>
         <SectorEditor
@@ -136,7 +126,7 @@ function DetailView({
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+      <dl className="grid grid-cols-2 gap-x-8 gap-y-6 border-t px-sheet py-section md:grid-cols-3 xl:grid-cols-6">
         <Stat label="Quantity" value={holding.quantity} />
         <Stat
           label="Average Cost"
@@ -190,104 +180,126 @@ function DetailView({
               : "Needs an open Holding and Base Currency amounts"
           }
         />
-      </div>
+      </dl>
 
       <ListingCard isin={holding.instrument.isin} listings={detail.listings} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Dividends received</CardTitle>
-          <CardDescription>
-            {detail.dividendTotals.length === 0
-              ? "No Dividends yet."
-              : detail.dividendTotals
-                  .map(
-                    (t) =>
-                      `${formatMoney(t.gross)} gross · ${formatMoney(t.withholdingTax)} tax · ${formatMoney(t.net)} net`
-                  )
-                  .join("  |  ") +
-                (detail.dividendTotals.length > 0 && detail.dividendTotalsBase
-                  ? `  =  ${formatMoney(detail.dividendTotalsBase.net)} net in ${detail.dividendTotalsBase.net.currency}`
-                  : "")}
-          </CardDescription>
-        </CardHeader>
+      <Section
+        title="Dividends received"
+        description={
+          detail.dividendTotals.length === 0
+            ? "No Dividends yet."
+            : detail.dividendTotals
+                .map(
+                  (t) =>
+                    `${formatMoney(t.gross)} gross · ${formatMoney(t.withholdingTax)} tax · ${formatMoney(t.net)} net`
+                )
+                .join("  |  ") +
+              (detail.dividendTotals.length > 0 && detail.dividendTotalsBase
+                ? `  =  ${formatMoney(detail.dividendTotalsBase.net)} net in ${detail.dividendTotalsBase.net.currency}`
+                : "")
+        }
+      >
         {detail.dividends.length > 0 ? (
-          <CardContent>
-            <div className="overflow-x-auto rounded-lg border">
-              <Table>
-                <TableHeader className="bg-muted">
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead className="text-right">Gross</TableHead>
-                    <TableHead className="text-right">
-                      Withholding Tax
-                    </TableHead>
-                    <TableHead className="text-right">Net</TableHead>
-                    <TableHead className="text-right">Settled</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {detail.dividends.map((d, i) => (
-                    <TableRow key={`${d.accountId}-${d.date}-${i}`}>
-                      <TableCell className="tabular-nums">{d.date}</TableCell>
-                      <Amount value={d.gross} />
-                      <Amount value={d.withholdingTax} />
-                      <Amount value={d.net} />
-                      <Amount value={d.settled ?? undefined} />
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        ) : null}
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Transactions</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="overflow-x-auto rounded-lg border">
-            <Table>
-              <TableHeader className="bg-muted">
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Description</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
+          <Table flush>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Date</TableHead>
+                <TableHead className="text-right">Gross</TableHead>
+                <TableHead className="text-right">Withholding Tax</TableHead>
+                <TableHead className="text-right">Net</TableHead>
+                <TableHead className="text-right">Settled</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {detail.dividends.map((d, i) => (
+                <TableRow key={`${d.accountId}-${d.date}-${i}`}>
+                  <TableCell className="tabular-nums">{d.date}</TableCell>
+                  <Amount value={d.gross} />
+                  <Amount value={d.withholdingTax} />
+                  <Amount value={d.net} />
+                  <Amount value={d.settled ?? undefined} />
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {detail.transactions.map((t) => (
-                  <TableRow key={t.id}>
-                    <TableCell className="tabular-nums">{t.date}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          t.transactionType === "unclassified"
-                            ? "destructive"
-                            : "outline"
-                        }
-                      >
-                        {transactionTypeLabels[t.transactionType]}
-                      </Badge>
-                    </TableCell>
-                    <TableCell
-                      className="max-w-md truncate"
-                      title={t.description}
-                    >
-                      {t.description}
-                    </TableCell>
-                    <Amount value={t.amount ?? undefined} />
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </CardContent>
-      </Card>
+              ))}
+            </TableBody>
+          </Table>
+        ) : null}
+      </Section>
+
+      <Section title="Transactions">
+        <Table flush>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Date</TableHead>
+              <TableHead>Type</TableHead>
+              <TableHead>Description</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {detail.transactions.map((t) => (
+              <TableRow key={t.id}>
+                <TableCell className="tabular-nums">{t.date}</TableCell>
+                <TableCell>
+                  <TransactionTypeChip type={t.transactionType} />
+                </TableCell>
+                <TableCell className="max-w-md truncate" title={t.description}>
+                  {t.description}
+                </TableCell>
+                <Amount value={t.amount ?? undefined} />
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Section>
     </>
+  )
+}
+
+/** A titled part of the sheet, divided from the one above by a hairline. */
+function Section({
+  title,
+  description,
+  children,
+}: {
+  title: string
+  description?: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <section className="flex flex-col gap-3 border-t py-6">
+      <header className="flex flex-col gap-0.5 px-sheet">
+        <h2 className="text-sm font-medium">{title}</h2>
+        {description ? (
+          <p className="text-[13px] text-muted-foreground">{description}</p>
+        ) : null}
+      </header>
+      {children}
+    </section>
+  )
+}
+
+/** Placeholder while the Holding loads: header, figures and one section. */
+function DetailSkeleton() {
+  return (
+    <div aria-hidden>
+      <div className="flex flex-col gap-2 px-sheet pt-3 pb-6">
+        <Skeleton className="h-6 w-64" />
+        <Skeleton className="h-3.5 w-32" />
+      </div>
+      <div className="grid grid-cols-2 gap-x-8 gap-y-6 border-t px-sheet py-section md:grid-cols-3 xl:grid-cols-6">
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} className="flex flex-col gap-2">
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-5 w-24" />
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-col gap-3 border-t px-sheet py-section">
+        <Skeleton className="h-3.5 w-28" />
+        <Skeleton className="h-8 w-72" />
+      </div>
+    </div>
   )
 }
 
@@ -325,17 +337,16 @@ function ListingCard({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Pricing Listing</CardTitle>
-        <CardDescription>
-          {listings.length === 0
-            ? "Not resolved yet: refresh prices to find this Instrument's Listings."
-            : "Choosing another Listing fetches its prices right away."}
-        </CardDescription>
-      </CardHeader>
+    <Section
+      title="Pricing Listing"
+      description={
+        listings.length === 0
+          ? "Not resolved yet: refresh prices to find this Instrument's Listings."
+          : "Choosing another Listing fetches its prices right away."
+      }
+    >
       {listings.length > 0 ? (
-        <CardContent className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 px-sheet">
           <Select
             items={items}
             value={override ? String(override.id) : AUTOMATIC}
@@ -344,7 +355,11 @@ function ListingCard({
               if (next !== null) void choose(next)
             }}
           >
-            <SelectTrigger className="min-w-72" aria-label="Listing">
+            <SelectTrigger
+              size="sm"
+              className="min-w-72 text-[13px]"
+              aria-label="Listing"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -363,9 +378,9 @@ function ListingCard({
           {error ? (
             <span className="text-xs text-destructive">{error.message}</span>
           ) : null}
-        </CardContent>
+        </div>
       ) : null}
-    </Card>
+    </Section>
   )
 }
 
@@ -455,17 +470,13 @@ function Stat({
   tone?: string
 }) {
   return (
-    <Card size="sm">
-      <CardHeader>
-        <CardDescription>{label}</CardDescription>
-        <CardTitle className={cn("text-lg tabular-nums", toneClass)}>
-          {value}
-        </CardTitle>
-        {sub ? (
-          <span className="text-xs text-muted-foreground">{sub}</span>
-        ) : null}
-      </CardHeader>
-    </Card>
+    <div className="flex min-w-0 flex-col gap-1">
+      <dt className="text-[13px] text-muted-foreground">{label}</dt>
+      <dd className={cn("text-lg leading-tight font-medium", toneClass)}>
+        {value}
+      </dd>
+      {sub ? <dd className="text-xs text-muted-foreground">{sub}</dd> : null}
+    </div>
   )
 }
 

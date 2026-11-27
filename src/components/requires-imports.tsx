@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 
 import { NoImportsYet } from "@/components/no-imports-yet"
+import { ErrorMessage } from "@/components/status-message"
 import { useImports } from "@/hooks/use-imports"
 
 /** Renders `children` once at least one Import exists, else the first-launch empty state. */
@@ -8,9 +9,9 @@ export function RequiresImports({ children }: { children: ReactNode }) {
   const { imports, loadError } = useImports()
   if (loadError) {
     return (
-      <p className="p-6 text-sm text-destructive">
-        Could not load Imports: {loadError.message}
-      </p>
+      <ErrorMessage detail={loadError.message} className="p-6">
+        Could not load Imports.
+      </ErrorMessage>
     )
   }
   if (imports === undefined) return null
