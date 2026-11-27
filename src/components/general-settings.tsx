@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
+import { type Theme, useTheme } from "@/components/theme-provider"
 import {
   Select,
   SelectContent,
@@ -23,11 +24,47 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { invalidate, refresh } from "@/hooks/use-market-data"
 
 const currencyItems = BASE_CURRENCIES.map((c) => ({ label: c, value: c }))
 
-/** Base Currency and Offline Mode. */
+const themeItems: { value: Theme; label: string }[] = [
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+  { value: "system", label: "System" },
+]
+
+/** Light, Dark or following the system; the `d` key toggles it too. */
+function ThemeSetting() {
+  const { theme, setTheme } = useTheme()
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-sm font-medium">Theme</span>
+      <ToggleGroup
+        value={[theme]}
+        onValueChange={(value: string[]) =>
+          value[0] && setTheme(value[0] as Theme)
+        }
+        variant="outline"
+        size="sm"
+        aria-label="Theme"
+      >
+        {themeItems.map((item) => (
+          <ToggleGroupItem key={item.value} value={item.value}>
+            {item.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <p className="text-xs text-muted-foreground">
+        System follows your desktop. Press D anywhere to switch between light
+        and dark.
+      </p>
+    </div>
+  )
+}
+
+/** Theme, Base Currency and Offline Mode. */
 export function GeneralCard() {
   const [settings, setSettings] = useState<Settings>()
   const [pending, setPending] = useState(false)
@@ -71,11 +108,12 @@ export function GeneralCard() {
       <CardHeader>
         <CardTitle>General</CardTitle>
         <CardDescription>
-          The Base Currency your Portfolio is reported in, and whether Spectra
-          may use the network.
+          How Spectra looks, the Base Currency your Portfolio is reported in,
+          and whether Spectra may use the network.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        <ThemeSetting />
         <div className="flex flex-col gap-1">
           <span className="text-sm font-medium">Base Currency</span>
           <Select

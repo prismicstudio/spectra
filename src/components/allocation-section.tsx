@@ -33,17 +33,11 @@ const DIMENSIONS: { value: AllocationDimension; label: string }[] = [
   { value: "sector", label: "Sector" },
 ]
 
-/** Distinct categorical hues, readable on light and dark backgrounds. */
-const PALETTE = [
-  "oklch(0.62 0.15 250)",
-  "oklch(0.70 0.15 160)",
-  "oklch(0.75 0.15 75)",
-  "oklch(0.63 0.19 25)",
-  "oklch(0.60 0.16 300)",
-  "oklch(0.72 0.12 200)",
-  "oklch(0.68 0.16 130)",
-  "oklch(0.66 0.17 350)",
-]
+/** The ordered spectrum tokens; the largest slice gets the first hue. */
+const PALETTE = Array.from(
+  { length: 8 },
+  (_, i) => `var(--spectrum-${i + 1})`
+)
 /** Slices past the palette, and the unknown bucket, share a neutral tone. */
 const REST = "var(--muted-foreground)"
 
