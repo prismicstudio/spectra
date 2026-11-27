@@ -99,7 +99,8 @@ impl Spectra {
             }
         }
         crate::overrides::drop_pending_overrides(&self.conn, None)?;
-        self.rederive_if_rules_changed()
+        self.rederive_if_rules_changed()?;
+        self.rebuild_providers()
     }
 
     /// Deletes the Import `id` with its Raw Rows, and re-derives its Account's
@@ -144,8 +145,8 @@ impl Spectra {
     }
 
     /// Empties every table, keeping the schema, so the app starts over as on
-    /// first launch.
-    pub fn delete_all_data(&self) -> Result<()> {
+    /// first launch (market-data settings included, so providers are rebuilt).
+    pub fn delete_all_data(&mut self) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         // Foreign keys are checked at commit, when every table is empty.
         tx.pragma_update(None, "defer_foreign_keys", true)?;
@@ -163,6 +164,6 @@ impl Spectra {
             )?;
         }
         tx.commit()?;
-        Ok(())
+        self.rebuild_providers()
     }
 }

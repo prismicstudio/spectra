@@ -593,7 +593,7 @@ fn without_providers_refresh_changes_nothing() {
 
 #[test]
 fn delete_all_data_clears_market_data() {
-    let w = world();
+    let mut w = world();
     w.prices
         .close("NA", "ACME", "EUR", date("2026-11-25"), "50");
     refresh(&w.spectra, "2026-11-26", false);

@@ -63,6 +63,9 @@ pub use transactions::{
 pub struct Spectra {
     conn: Connection,
     providers: std::sync::Arc<market::Providers>,
+    /// What [`Spectra::configure_providers`] builds providers on; `None`
+    /// keeps the providers as given (tests).
+    http: Option<std::sync::Arc<dyn market::HttpClient>>,
     extensions: Vec<Box<dyn Extension>>,
 }
 
@@ -98,6 +101,7 @@ impl Spectra {
         let spectra = Self {
             conn,
             providers: Default::default(),
+            http: None,
             extensions,
         };
         spectra.rederive_if_rules_changed()?;

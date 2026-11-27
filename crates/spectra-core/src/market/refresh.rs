@@ -104,6 +104,22 @@ impl Spectra {
         lock().apply_refresh(fetched)
     }
 
+    /// Sets (or with `None` clears) the Listing override of `isin` on a
+    /// shared facade, then refreshes so the chosen Listing's prices are
+    /// fetched (see [`Spectra::refresh_shared`]).
+    pub fn set_listing_override_shared(
+        spectra: &Mutex<Spectra>,
+        isin: &str,
+        listing: Option<super::ListingId>,
+        request: &RefreshRequest,
+    ) -> Result<RefreshReport> {
+        spectra
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .set_listing_override(isin, listing)?;
+        Self::refresh_shared(spectra, request)
+    }
+
     fn plan_refresh(&self, request: &RefreshRequest) -> Result<Plan> {
         if self.settings()?.offline_mode {
             return Ok(Plan {

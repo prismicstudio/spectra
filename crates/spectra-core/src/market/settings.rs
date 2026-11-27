@@ -80,23 +80,38 @@ impl Spectra {
         })
     }
 
-    /// Stores (`Some`) or clears (`None`) the user's EODHD key. Takes effect
-    /// for refreshes after [`Spectra::configure_providers`].
-    pub fn set_eodhd_key(&self, key: Option<&str>) -> Result<()> {
+    /// Stores (`Some`) or clears (`None`) the user's EODHD key and rebuilds
+    /// the configured providers.
+    pub fn set_eodhd_key(&mut self, key: Option<&str>) -> Result<()> {
         match key.map(str::trim) {
-            Some("") => Err(Error::Invalid("The EODHD API key is empty".into())),
-            Some(key) => self.set_setting(EODHD_KEY, Some(key)),
-            None => self.set_setting(EODHD_KEY, None),
+            Some("") => return Err(Error::Invalid("The EODHD API key is empty".into())),
+            Some(key) => self.set_setting(EODHD_KEY, Some(key))?,
+            None => self.set_setting(EODHD_KEY, None)?,
         }
+        self.rebuild_providers()
     }
 
-    pub fn set_price_provider_order(&self, order: PriceProviderOrder) -> Result<()> {
-        self.set_setting(PRICE_ORDER, Some(order.as_str()))
+    /// Stores which price provider goes first and rebuilds the configured
+    /// providers.
+    pub fn set_price_provider_order(&mut self, order: PriceProviderOrder) -> Result<()> {
+        self.set_setting(PRICE_ORDER, Some(order.as_str()))?;
+        self.rebuild_providers()
     }
 
     /// (Re)builds the market-data providers from the stored settings on
-    /// `http`. Rebuilding re-enables a provider disabled this session.
+    /// `http`, and again on `http` whenever those settings change (key,
+    /// order, restore, deleting all data). Rebuilding re-enables a provider
+    /// disabled this session.
     pub fn configure_providers(&mut self, http: Arc<dyn HttpClient>) -> Result<()> {
+        self.http = Some(http);
+        self.rebuild_providers()
+    }
+
+    /// Rebuilds the providers if [`Spectra::configure_providers`] was used.
+    pub(crate) fn rebuild_providers(&mut self) -> Result<()> {
+        let Some(http) = self.http.clone() else {
+            return Ok(());
+        };
         let key = self.setting(EODHD_KEY)?;
         let providers = Providers::configured(http, key.as_deref(), self.price_order()?);
         self.providers = Arc::new(providers);

@@ -540,7 +540,7 @@ fn sector_suggestions_are_the_distinct_tags_in_use() {
 
 #[test]
 fn a_sector_tag_survives_reimport_and_deleting_all_data_clears_it() {
-    let (spectra, account) = acme_world();
+    let (mut spectra, account) = acme_world();
     spectra.set_sector(ACME, Some("Industrials")).unwrap();
     spectra.rederive(account).unwrap();
     assert_eq!(

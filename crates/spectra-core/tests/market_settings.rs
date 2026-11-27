@@ -169,7 +169,6 @@ fn a_rejected_key_falls_back_and_disables_eodhd_for_the_session() {
 
     // Entering a key again rebuilds the providers and retries EODHD.
     spectra.set_eodhd_key(Some("right-key")).unwrap();
-    spectra.configure_providers(http.clone()).unwrap();
     let report = refresh(&spectra, "2026-11-27");
     assert_eq!(http.eodhd_calls().len(), 2);
     assert_eq!(report.disabled_sources, ["EODHD"]);
@@ -179,18 +178,19 @@ fn a_rejected_key_falls_back_and_disables_eodhd_for_the_session() {
 fn clearing_the_key_stops_eodhd_calls() {
     let (mut spectra, _) = world();
     let http = Router::new(200, EODHD_ACME);
+    spectra.configure_providers(http.clone()).unwrap();
     spectra.set_eodhd_key(Some("user-key-123")).unwrap();
+    // Takes effect at once: no reconfiguring needed.
     spectra.set_eodhd_key(None).unwrap();
     assert!(!spectra.market_settings().unwrap().has_eodhd_key);
 
-    spectra.configure_providers(http.clone()).unwrap();
     refresh(&spectra, "2026-11-25");
     assert!(http.eodhd_calls().is_empty());
 }
 
 #[test]
 fn a_blank_key_is_rejected() {
-    let (spectra, _) = world();
+    let (mut spectra, _) = world();
     assert!(matches!(
         spectra.set_eodhd_key(Some("   ")),
         Err(spectra_core::Error::Invalid(_))
@@ -199,7 +199,7 @@ fn a_blank_key_is_rejected() {
 
 #[test]
 fn the_settings_view_never_contains_the_key() {
-    let (spectra, _) = world();
+    let (mut spectra, _) = world();
     spectra.set_eodhd_key(Some("user-key-123")).unwrap();
     let json = serde_json::to_string(&spectra.market_settings().unwrap()).unwrap();
     assert_eq!(json, r#"{"hasEodhdKey":true,"priceOrder":"eodhdFirst"}"#);

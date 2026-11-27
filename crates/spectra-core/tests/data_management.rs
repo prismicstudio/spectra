@@ -140,7 +140,7 @@ fn deleting_an_unknown_account_is_not_found() {
 
 #[test]
 fn deleting_all_data_leaves_an_empty_working_database() {
-    let (spectra, account) = workspace();
+    let (mut spectra, account) = workspace();
     spectra
         .commit_import(account.id, &nl_export(&[FEE]))
         .unwrap();
