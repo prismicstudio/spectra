@@ -14,7 +14,50 @@ on:
       - "v*"
 
 jobs:
+  # Create the draft release once, before the platform builds start. If each
+  # build job created it, parallel jobs race and produce several drafts for the
+  # same tag (GitHub's lookup by tag does not return drafts).
+  create-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+    steps:
+      - name: Create or reuse the draft release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ contains(github.ref_name, '-') }}
+        run: |
+          # Reuse an existing draft for this tag, so re-running the workflow
+          # does not create another one.
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$TAG\" and .draft) | .id" | head -n 1)
+          if [ -z "$id" ]; then
+            id=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$TAG" \
+              -f name="$TAG" \
+              -F draft=true \
+              -F prerelease="$PRERELEASE" \
+              -F generate_release_notes=true \
+              -f body="$(cat <<'BODY'
+          See the assets below to download this version.
+
+          These builds are **not code-signed**. Windows SmartScreen and macOS
+          Gatekeeper will warn on first launch; see the README for how to open
+          an unsigned build.
+          The Windows portable executable requires the Microsoft Edge WebView2 Runtime.
+          BODY
+              )" \
+              --jq .id)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "Release id: $id"
+
   publish-tauri:
+    needs: create-release
     permissions:
       contents: write
     strategy:
@@ -95,18 +138,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_SIGNING_IDENTITY: ${{ startsWith(matrix.platform, 'macos-') && '-' || '' }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: ${{ github.ref_name }}
-          releaseBody: |
-            See the assets below to download this version.
-
-            These builds are **not code-signed**. Windows SmartScreen and macOS
-            Gatekeeper will warn on first launch; see the README for how to open
-            an unsigned build.
-            The Windows portable executable requires the Microsoft Edge WebView2 Runtime.
-          releaseDraft: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          generateReleaseNotes: true
+          releaseId: ${{ needs.create-release.outputs.id }}
           retryAttempts: 2
           args: ${{ matrix.args }}
           releaseAssetNamePattern: ${{ matrix.assetPattern }}
