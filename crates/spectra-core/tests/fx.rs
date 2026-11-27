@@ -477,3 +477,33 @@ fn dividend_totals_are_shown_in_the_base_currency() {
     assert_eq!(s.base_currency, ccy("USD"));
     assert_eq!(s.all_time_base, base("16.25", "2.44", "13.81", "USD"));
 }
+
+#[test]
+fn a_fee_charged_in_another_currency_than_the_trade_settled_in_is_part_of_its_cost() {
+    let w = world();
+    let account = w.spectra.list_accounts().unwrap()[0].id;
+    // 2 INITECH bought for 300 USD from USD cash (no conversion), with the
+    // fee of 2.00 charged in EUR.
+    let id = "00000000-0000-4000-8000-000000000009";
+    let product = "INITECH INC,US0000000036";
+    w.spectra
+        .commit_import(
+            account,
+            &nl_export(&[
+                &format!("05-11-2026,10:00,05-11-2026,{product},DEGIRO Transactiekosten en/of kosten van derden,,EUR,\"-2,00\",EUR,\"0,00\",{id}"),
+                &format!("05-11-2026,10:00,05-11-2026,{product},\"Koop 2 @ 150 USD\",,USD,\"-300,00\",USD,\"0,00\",{id}"),
+            ]),
+        )
+        .unwrap();
+    w.fx.rate("USD", date("2026-11-02"), "1.25");
+    refresh(&w.spectra, "2026-11-26", false);
+
+    let initech = holding(&w.spectra, "US0000000036");
+    // Trading currency: 300 USD + 2 EUR × 1.25 at the Trade date.
+    let trading = initech
+        .trading
+        .expect("fee converted at the reference rate");
+    assert_eq!(trading.cost_value, money("302.5", "USD"));
+    // Base Currency: 300 USD / 1.25 + 2 EUR.
+    assert_eq!(initech.base.unwrap().cost_value, money("242", "EUR"));
+}

@@ -327,11 +327,11 @@ fn book_trade(
         TradeSide::Sell => -trade.quantity,
     };
     book.trading = book.trading.and_then(|ledger| {
-        let cash = trading_cash(trade)?;
+        let cash = trading_cash(trade, to_base)?;
         post(method, ledger, trade, cash)
     });
     book.base = book.base.and_then(|ledger| {
-        let cash = to_base.convert(trade.settled, trade.executed_at.date())?;
+        let cash = to_base.convert(settled_cash(trade, to_base)?, trade.executed_at.date())?;
         post(method, ledger, trade, cash)
     });
 }
@@ -432,21 +432,49 @@ fn post(method: CostBasisMethod, mut ledger: Ledger, trade: &Trade, cash: Money)
 }
 
 /// Signed net cash of a Trade in its trading currency: gross with fees
-/// converted at the Trade's FX rate. `None` if the fees cannot be converted.
-fn trading_cash(trade: &Trade) -> Option<Money> {
+/// converted. `None` if the fees cannot be converted.
+fn trading_cash(trade: &Trade, to_base: &ToBase<'_>) -> Option<Money> {
     let currency = trade.gross.currency;
-    let fees = if trade.fees.currency == currency || trade.fees.amount.is_zero() {
-        trade.fees.amount
-    } else if trade.fees.currency == trade.settled.currency {
-        trade.fees.amount * trade.fx_rate?
-    } else {
-        return None;
-    };
+    let fees = fees_in(trade, currency, to_base)?;
     let amount = match trade.side {
         TradeSide::Buy => -(trade.gross.amount + fees),
         TradeSide::Sell => trade.gross.amount - fees,
     };
     Some(Money::new(amount, currency))
+}
+
+/// Signed net cash of a Trade in its settlement currency, fees included even
+/// when they were charged in another currency (and so are not in
+/// [`Trade::settled`]). `None` if those fees cannot be converted.
+fn settled_cash(trade: &Trade, to_base: &ToBase<'_>) -> Option<Money> {
+    let currency = trade.settled.currency;
+    if trade.fees.currency == currency {
+        return Some(trade.settled);
+    }
+    let fees = fees_in(trade, currency, to_base)?;
+    Some(Money::new(trade.settled.amount - fees, currency))
+}
+
+/// A Trade's fees (positive) in `currency`: at the Trade's own FX rate when
+/// it converts between the two, else at the reference rate of the Trade date.
+fn fees_in(trade: &Trade, currency: Currency, to_base: &ToBase<'_>) -> Option<Decimal> {
+    let fees = trade.fees;
+    if fees.currency == currency || fees.amount.is_zero() {
+        return Some(fees.amount);
+    }
+    let (trading, settlement) = (trade.gross.currency, trade.settled.currency);
+    match trade.fx_rate {
+        Some(rate) if fees.currency == settlement && currency == trading => {
+            Some(fees.amount * rate)
+        }
+        Some(rate) if fees.currency == trading && currency == settlement && !rate.is_zero() => {
+            Some(fees.amount / rate)
+        }
+        _ => to_base
+            .rates
+            .convert(fees, currency, trade.executed_at.date())
+            .map(|m| m.amount),
+    }
 }
 
 /// Portfolio Holdings: Account Holdings of the same Instrument summed.
