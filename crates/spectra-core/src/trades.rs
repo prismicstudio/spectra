@@ -30,39 +30,11 @@ pub struct Trade {
     pub fees: Money,
     /// The broker's conversion rate, in trading-currency units per one unit
     /// of the settlement currency; `None` when no conversion took place.
-    #[serde(with = "optional_decimal")]
+    #[serde(with = "crate::money::optional_decimal")]
     pub fx_rate: Option<Decimal>,
     /// The net cash effect in the settlement (Base) currency, fees included:
     /// negative for a Buy, positive for a Sell.
     pub settled: Money,
     /// When the broker executed the order (local time).
     pub executed_at: NaiveDateTime,
-}
-
-/// `Option<Decimal>` as a decimal string or `null`. (rust_decimal's own
-/// `str_option` cannot read `null` inside an internally tagged enum.)
-mod optional_decimal {
-    use std::str::FromStr;
-
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    use crate::Decimal;
-
-    pub fn serialize<S: Serializer>(
-        value: &Option<Decimal>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match value {
-            Some(value) => serializer.serialize_str(&value.to_string()),
-            None => serializer.serialize_none(),
-        }
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<Decimal>, D::Error> {
-        Option::<String>::deserialize(deserializer)?
-            .map(|text| Decimal::from_str(&text).map_err(serde::de::Error::custom))
-            .transpose()
-    }
 }

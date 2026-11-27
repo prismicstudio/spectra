@@ -367,3 +367,24 @@ fn the_dividend_summary_can_be_limited_to_one_account() {
     assert!(summary.all_time.is_empty());
     assert!(summary.by_month.is_empty());
 }
+
+#[test]
+fn an_fx_conversion_without_a_quoted_rate_reads_back_with_no_rate() {
+    let (spectra, account) = workspace();
+
+    spectra
+        .commit_import(
+            account.id,
+            &nl_export(&[
+                "02-04-2024,10:00,01-04-2024,,,Valuta Creditering,,EUR,\"2,94\",EUR,\"854,57\",",
+                "02-04-2024,10:00,01-04-2024,,,Valuta Debitering,,USD,\"-3,17\",USD,\"0,00\",",
+            ]),
+        )
+        .unwrap();
+
+    let conversion = &of_type(&spectra, TransactionType::FxConversion)[0];
+    match &conversion.details {
+        TransactionDetails::FxConversion(fx) => assert_eq!(fx.rate, None),
+        other => panic!("expected FX Conversion details, got {other:?}"),
+    }
+}

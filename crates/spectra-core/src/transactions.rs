@@ -128,7 +128,7 @@ pub struct FxConversion {
     pub sold: Money,
     pub bought: Money,
     /// As the broker quotes it: units of the foreign currency per base unit.
-    #[serde(with = "rust_decimal::serde::str_option")]
+    #[serde(with = "crate::money::optional_decimal")]
     pub rate: Option<Decimal>,
 }
 

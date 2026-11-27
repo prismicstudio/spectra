@@ -64,3 +64,31 @@ impl Money {
         Self { amount, currency }
     }
 }
+
+/// `Option<Decimal>` as a decimal string or `null`. (rust_decimal's own
+/// `str_option` cannot read `null` inside an internally tagged enum.)
+pub(crate) mod optional_decimal {
+    use std::str::FromStr;
+
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use crate::Decimal;
+
+    pub fn serialize<S: Serializer>(
+        value: &Option<Decimal>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(value) => serializer.serialize_str(&value.to_string()),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Decimal>, D::Error> {
+        Option::<String>::deserialize(deserializer)?
+            .map(|text| Decimal::from_str(&text).map_err(serde::de::Error::custom))
+            .transpose()
+    }
+}
