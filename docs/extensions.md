@@ -125,10 +125,14 @@ export const forecastUi: UiContribution = {
 - **Navigation**: sidebar entries in group `main` or `footer`, sorted by
   `order`; core uses multiples of 10, so Extensions slot in between. Each item
   must link to a registered route.
-- **Dashboard widgets**: self-loading components stacked on the Dashboard by
-  `order` (core: summary 10, value history 20, allocation 30). Ids are unique;
-  prefix them with the Extension id. Follow core's widgets: load with
-  `useMarketBound` so they refresh with market data.
+- **Dashboard widgets**: self-loading components laid out on the Dashboard by
+  `order` (core: summary 10, value chart 20, Return and Capital 30). Ids are
+  unique; prefix them with the Extension id. Each widget gets a padded section
+  divided from the next by a hairline, so render content, not a card. Its
+  optional `placement` is `full` (default, whole width), or `main` / `side`
+  for the wide and the 340px column of a shared row on wide windows (core's
+  value chart and Return and Capital pair up this way). Follow core's
+  widgets: load with `useMarketBound` so they refresh with market data.
 - Call Extension commands with `command(name, zodSchema, args)` from
   `src/lib/ipc.ts`, as core's API wrappers in `src/api/` do.
 - `renderSpectra(extensions)` (`src/app/render.tsx`) mounts the app with core's
