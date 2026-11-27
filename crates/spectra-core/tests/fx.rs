@@ -268,9 +268,9 @@ fn offline_mode_calls_no_provider_and_keeps_cached_data_usable() {
 #[test]
 fn offline_mode_sends_no_request_with_the_keyless_providers() {
     let http = Arc::new(RecordedHttp::new().respond(200, "{}"));
-    let spectra = Spectra::open_in_memory()
-        .unwrap()
-        .with_providers(Providers::keyless(http.clone()));
+    // As the app builds them: the configured chain (keyless + FX).
+    let mut spectra = Spectra::open_in_memory().unwrap();
+    spectra.configure_providers(http.clone()).unwrap();
     let account = spectra.create_account("DEGIRO").unwrap().id;
     import(
         &spectra,
@@ -290,10 +290,14 @@ fn offline_mode_sends_no_request_with_the_keyless_providers() {
     spectra.list_holdings(&HoldingQuery::default()).unwrap();
     assert!(http.requests().is_empty(), "{:#?}", http.requests());
 
-    // Online, the same facade does talk to them.
+    // Online, the same facade does talk to them, the ECB included.
     spectra.set_offline_mode(false).unwrap();
     refresh(&spectra, "2026-11-26", true);
-    assert!(!http.requests().is_empty());
+    assert!(
+        http.requests()
+            .iter()
+            .any(|r| r.url.starts_with("https://www.ecb.europa.eu/"))
+    );
 }
 
 /// USD at 1.25 per EUR from 2026-11-02, 1.6 from 2026-11-25; closes on
