@@ -257,16 +257,33 @@ struct PaidDividend {
 }
 
 /// A Dividend in the Base Currency at the reference rate of `date`,
-/// unrounded; `None` without a rate. The one place Dividends are converted.
+/// unrounded. Without a reference rate, a Dividend the broker settled into
+/// the Base Currency counts at the rate that settlement implies; otherwise
+/// `None`. The one place Dividends are converted.
 pub(crate) fn dividend_in_base(
     dividend: &Dividend,
     date: NaiveDate,
     to_base: &ToBase<'_>,
 ) -> Option<BaseDividendAmounts> {
-    Some(BaseDividendAmounts {
-        gross: to_base.convert(dividend.gross, date)?,
-        withholding_tax: to_base.convert(dividend.withholding_tax, date)?,
-        net: to_base.convert(dividend.net, date)?,
+    let at_reference_rate = || {
+        Some(BaseDividendAmounts {
+            gross: to_base.convert(dividend.gross, date)?,
+            withholding_tax: to_base.convert(dividend.withholding_tax, date)?,
+            net: to_base.convert(dividend.net, date)?,
+        })
+    };
+    at_reference_rate().or_else(|| {
+        let settled = dividend.settled?;
+        if settled.currency != to_base.currency || dividend.net.amount.is_zero() {
+            return None;
+        }
+        let rate = settled.amount / dividend.net.amount;
+        let base = |money: Money| Money::new(money.amount * rate, settled.currency);
+        Some(BaseDividendAmounts {
+            gross: base(dividend.gross),
+            withholding_tax: base(dividend.withholding_tax),
+            net: settled,
+        })
     })
 }
 

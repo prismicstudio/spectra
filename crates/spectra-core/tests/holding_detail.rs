@@ -276,6 +276,40 @@ fn a_foreign_dividend_without_a_reference_rate_leaves_yield_on_cost_unknown() {
 }
 
 #[test]
+fn a_converted_foreign_dividend_without_a_reference_rate_counts_at_the_brokers_rate() {
+    let (spectra, account) = workspace();
+    import(
+        &spectra,
+        account.id,
+        &[
+            usd_buy(
+                "02-01-2026",
+                1,
+                "Koop 10 @ 100 USD",
+                "1000,00",
+                "920,00",
+                "1,0870",
+            ),
+            usd_dividend("14-03-2026", "10,00", "1,50"),
+            dividend_fx("16-03-2026", "8,50", "7,65"),
+        ],
+    );
+
+    // No ECB rate, but the broker settled the 8.50 USD net as 7.65 EUR:
+    // 0.90 EUR per USD, so the 10 USD gross is 9.00 EUR over 922.00.
+    let d = detail(&spectra, None, GLOBEX, "2026-11-26");
+    let base = d.dividends[0]
+        .base
+        .as_ref()
+        .expect("broker-implied amounts");
+    assert_eq!(base.gross, money("9", "EUR"));
+    assert_eq!(base.net, money("7.65", "EUR"));
+    let yoc = d.yield_on_cost.expect("yield on cost");
+    assert_eq!(yoc.trailing_gross, money("9", "EUR"));
+    assert_eq!(yoc.percent, dec("0.98"));
+}
+
+#[test]
 fn a_closed_holding_has_no_yield_on_cost() {
     let (spectra, account) = workspace();
     import(
