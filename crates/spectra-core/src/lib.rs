@@ -19,6 +19,7 @@ pub mod market;
 pub mod migrations;
 mod money;
 mod overrides;
+mod portfolio;
 mod sectors;
 mod settings;
 mod trades;
@@ -44,6 +45,9 @@ pub use import::{
     TypeCount,
 };
 pub use money::{Currency, Money};
+pub use portfolio::{
+    CashBalance, PortfolioQuery, PortfolioSummary, TotalReturn, ValueHistory, ValuePoint,
+};
 pub use rust_decimal::Decimal;
 pub use settings::Settings;
 pub use trades::{Trade, TradeSide};

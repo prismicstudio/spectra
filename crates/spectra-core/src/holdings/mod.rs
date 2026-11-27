@@ -97,7 +97,12 @@ impl Spectra {
             currency: self.base_currency()?,
             rates: &rates,
         };
-        let mut books = replay(CostBasisMethod::default(), &to_base, transactions);
+        let mut books = replay(
+            CostBasisMethod::default(),
+            &to_base,
+            transactions,
+            &mut |_, _| {},
+        );
         for (key, book) in &mut books {
             book.quantity_warning = std::iter::once(&key.1)
                 .chain(&book.previous_isins)
@@ -122,6 +127,49 @@ impl Spectra {
         });
         self.value_holdings(&mut holdings, &to_base)?;
         Ok(holdings)
+    }
+}
+
+/// Units held per ISIN after a day that changed them.
+pub(crate) type Quantities = BTreeMap<String, Decimal>;
+
+impl Spectra {
+    /// The quantity held of each Instrument (one Account's, or summed over
+    /// the Portfolio) after every day a Trade or Corporate Action changed
+    /// it, oldest first. Instruments not held are left out.
+    pub(crate) fn quantity_timeline(
+        &self,
+        account: Option<AccountId>,
+        to_base: &ToBase<'_>,
+    ) -> Result<Vec<(chrono::NaiveDate, Quantities)>> {
+        let transactions = self.list_transactions(&TransactionQuery {
+            account,
+            types: vec![
+                TransactionType::Buy,
+                TransactionType::Sell,
+                TransactionType::CorporateAction,
+            ],
+            ..TransactionQuery::default()
+        })?;
+        let mut timeline: Vec<(chrono::NaiveDate, Quantities)> = Vec::new();
+        replay(
+            CostBasisMethod::default(),
+            to_base,
+            transactions,
+            &mut |day, books| {
+                let mut held = Quantities::new();
+                for ((_, isin), book) in books {
+                    if !book.quantity.is_zero() {
+                        *held.entry(isin.clone()).or_default() += book.quantity;
+                    }
+                }
+                match timeline.last_mut() {
+                    Some((last, quantities)) if *last == day => *quantities = held,
+                    _ => timeline.push((day, held)),
+                }
+            },
+        );
+        Ok(timeline)
     }
 }
 
@@ -206,11 +254,13 @@ enum Event {
 }
 
 /// Books every Trade and Corporate Action in execution order, keyed by
-/// (Account, ISIN).
+/// (Account, ISIN). `observe` sees the books after each event, with the
+/// day it happened.
 fn replay(
     method: CostBasisMethod,
     to_base: &ToBase<'_>,
     transactions: Vec<Transaction>,
+    observe: &mut dyn FnMut(chrono::NaiveDate, &BTreeMap<Key, Book>),
 ) -> BTreeMap<Key, Book> {
     let mut events: Vec<(Transaction, Event)> = transactions
         .into_iter()
@@ -235,12 +285,19 @@ fn replay(
 
     let mut books: BTreeMap<Key, Book> = BTreeMap::new();
     for (transaction, event) in events {
-        match event {
-            Event::Trade(trade) => book_trade(method, to_base, &mut books, transaction, &trade),
-            Event::CorporateAction(action) => {
-                book_corporate_action(method, &mut books, transaction.account_id, action);
+        let day = match event {
+            Event::Trade(trade) => {
+                let day = trade.executed_at.date();
+                book_trade(method, to_base, &mut books, transaction, &trade);
+                day
             }
-        }
+            Event::CorporateAction(action) => {
+                let day = action.effective_at.date();
+                book_corporate_action(method, &mut books, transaction.account_id, action);
+                day
+            }
+        };
+        observe(day, &books);
     }
     books
 }

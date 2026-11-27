@@ -1,0 +1,415 @@
+//! Seam A: the Portfolio summary and value history behind the Dashboard,
+//! through the facade, with fake in-memory providers.
+
+mod common;
+
+use std::sync::Arc;
+
+use common::*;
+use spectra_core::market::fake::{FakeFx, FakePrices, FakeResolver};
+use spectra_core::market::{AssetType, ListingCandidate, Providers, RefreshRequest};
+use spectra_core::{
+    AccountId, Currency, Money, NaiveDate, PortfolioQuery, PortfolioSummary, Spectra, ValuePoint,
+};
+
+const ACME: &str = "NL0000000016";
+const GLOBEX: &str = "US0000000028";
+
+fn date(text: &str) -> NaiveDate {
+    text.parse().unwrap()
+}
+
+fn ccy(code: &str) -> Currency {
+    Currency::new(code).unwrap()
+}
+
+fn eur(amount: &str) -> Money {
+    Money::new(amount.parse().unwrap(), ccy("EUR"))
+}
+
+fn usd(amount: &str) -> Money {
+    Money::new(amount.parse().unwrap(), ccy("USD"))
+}
+
+fn listing(exchange: &str, ticker: &str, currency: &str) -> ListingCandidate {
+    ListingCandidate {
+        exchange: exchange.into(),
+        ticker: ticker.into(),
+        name: None,
+        currency: Some(ccy(currency)),
+        asset_type: AssetType::Stock,
+    }
+}
+
+/// A cash row without Instrument (DEGIRO NL).
+fn cash(date: &str, description: &str, amount: &str) -> Vec<String> {
+    vec![format!(
+        "{date},09:00,{date},,,{description},,EUR,\"{amount}\",EUR,\"0,00\","
+    )]
+}
+
+/// One single-currency order: trade row plus a 1.00 fee row.
+fn order(
+    date: &str,
+    id: u32,
+    product: &str,
+    description: &str,
+    currency: &str,
+    amount: &str,
+) -> Vec<String> {
+    let id = format!("00000000-0000-4000-8000-{id:012}");
+    vec![
+        format!(
+            "{date},10:00,{date},{product},DEGIRO Transactiekosten en/of kosten van derden,,{currency},\"-1,00\",{currency},\"0,00\",{id}"
+        ),
+        format!(
+            "{date},10:00,{date},{product},\"{description}\",,{currency},\"{amount}\",{currency},\"0,00\",{id}"
+        ),
+    ]
+}
+
+/// A Dividend row, with its Dividend Tax row when `tax` is given.
+fn dividend(date: &str, product: &str, gross: &str, tax: Option<&str>) -> Vec<String> {
+    let mut rows = Vec::new();
+    if let Some(tax) = tax {
+        rows.push(format!(
+            "{date},07:30,{date},{product},Dividendbelasting,,EUR,\"{tax}\",EUR,\"0,00\","
+        ));
+    }
+    rows.push(format!(
+        "{date},07:30,{date},{product},Dividend,,EUR,\"{gross}\",EUR,\"0,00\","
+    ));
+    rows
+}
+
+fn acme() -> String {
+    format!("ACME HOLDING NV,{ACME}")
+}
+
+fn globex() -> String {
+    format!("GLOBEX CORP,{GLOBEX}")
+}
+
+/// Imports rows given oldest first.
+fn import(spectra: &Spectra, account: AccountId, rows: &[Vec<String>]) {
+    let rows: Vec<&str> = rows.iter().rev().flatten().map(String::as_str).collect();
+    spectra.commit_import(account, &nl_export(&rows)).unwrap();
+}
+
+struct World {
+    spectra: Spectra,
+    account: AccountId,
+    prices: Arc<FakePrices>,
+    fx: Arc<FakeFx>,
+}
+
+fn world() -> World {
+    let resolver = Arc::new(
+        FakeResolver::new("FakeFIGI")
+            .with(ACME, vec![listing("NA", "ACME", "EUR")])
+            .with(GLOBEX, vec![listing("US", "GLBX", "USD")]),
+    );
+    let prices = Arc::new(FakePrices::new("FakeQuotes"));
+    let fx = Arc::new(FakeFx::new("FakeECB"));
+    let spectra = Spectra::open_in_memory().unwrap().with_providers(
+        Providers::none()
+            .with_resolver(resolver)
+            .with_prices(prices.clone())
+            .with_fx(fx.clone()),
+    );
+    let account = spectra.create_account("DEGIRO").unwrap().id;
+    World {
+        spectra,
+        account,
+        prices,
+        fx,
+    }
+}
+
+fn refresh(spectra: &Spectra, today: &str) {
+    spectra
+        .refresh_market_data(&RefreshRequest {
+            today: date(today),
+            force: true,
+        })
+        .unwrap();
+}
+
+fn query(today: &str) -> PortfolioQuery {
+    PortfolioQuery {
+        account: None,
+        today: date(today),
+    }
+}
+
+/// A year of activity: Deposit 1000 EUR, 10 ACME for 456 EUR, 2 GLOBEX
+/// for 201 USD (paid from USD cash), Interest, a standalone Fee, 5 ACME
+/// sold for 249 EUR net, Dividends (one last year), a Withdrawal of 100
+/// EUR and an Internal cash sweep.
+fn active_year(w: &World) {
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            dividend("15-12-2025", &acme(), "2,00", None),
+            cash("05-01-2026", "iDEAL Deposit", "1000,00"),
+            order(
+                "06-01-2026",
+                1,
+                &acme(),
+                "Koop 10 @ 45,5 EUR",
+                "EUR",
+                "-455,00",
+            ),
+            order(
+                "07-01-2026",
+                2,
+                &globex(),
+                "Koop 2 @ 100 USD",
+                "USD",
+                "-200,00",
+            ),
+            cash("02-02-2026", "Flatex Interest Income", "0,12"),
+            cash(
+                "03-02-2026",
+                "DEGIRO Aansluitingskosten 2026 (New York Stock Exchange - NSY)",
+                "-2,50",
+            ),
+            order(
+                "02-03-2026",
+                3,
+                &acme(),
+                "Verkoop 5 @ 50 EUR",
+                "EUR",
+                "250,00",
+            ),
+            dividend("15-04-2026", &acme(), "5,00", Some("-0,75")),
+            cash("01-06-2026", "Processed Flatex Withdrawal", "-100,00"),
+            cash("01-07-2026", "Degiro Cash Sweep Transfer", "-4,37"),
+        ],
+    );
+}
+
+fn summary(w: &World, today: &str) -> PortfolioSummary {
+    w.spectra.portfolio_summary(&query(today)).unwrap()
+}
+
+#[test]
+fn the_summary_values_holdings_and_cash_and_breaks_down_total_return() {
+    let w = world();
+    active_year(&w);
+    w.fx.rate("USD", date("2026-01-02"), "1.1");
+    w.fx.rate("USD", date("2026-11-25"), "1.25");
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-25"), "50");
+    w.prices
+        .close("US", "GLBX", "USD", date("2026-11-25"), "110");
+    refresh(&w.spectra, "2026-11-27");
+
+    let s = summary(&w, "2026-11-27");
+    assert_eq!(s.base_currency, ccy("EUR"));
+    // 5 ACME × 50 + 2 GLOBEX × 110 USD / 1.25.
+    assert_eq!(s.holdings_value, Some(eur("426")));
+    assert!(s.unpriced.is_empty());
+    // Every non-Internal Transaction's cash, per currency.
+    let balances: Vec<(Money, Option<Money>)> =
+        s.cash.iter().map(|c| (c.balance, c.base)).collect();
+    assert_eq!(
+        balances,
+        [
+            (eur("696.87"), Some(eur("696.87"))),
+            (usd("-201"), Some(eur("-160.8"))),
+        ]
+    );
+    assert_eq!(s.cash_value, Some(eur("536.07")));
+    assert_eq!(s.value, Some(eur("962.07")));
+    assert_eq!(s.net_invested, Some(eur("900")));
+    assert_eq!(s.net_dividends_this_year, Some(eur("4.25")));
+
+    let r = &s.total_return;
+    // ACME 250 − 228; GLOBEX 176 − 182.73 (cost at the Trade-date rate).
+    assert_eq!(r.unrealized_pl, Some(eur("15.27")));
+    // 249 − 5 × 45.60.
+    assert_eq!(r.realized_pl, Some(eur("21")));
+    assert_eq!(r.net_dividends, Some(eur("6.25")));
+    assert_eq!(r.interest, Some(eur("0.12")));
+    assert_eq!(r.fees, Some(eur("2.5")));
+    assert_eq!(r.total, Some(eur("40.14")));
+    // Of net invested capital.
+    assert_eq!(r.total_pct, Some("4.46".parse().unwrap()));
+}
+
+#[test]
+fn missing_prices_and_rates_leave_figures_unknown_not_zero() {
+    let w = world();
+    active_year(&w);
+    // No prices and no USD rates at all.
+
+    let s = summary(&w, "2026-11-27");
+    assert_eq!(s.holdings_value, None);
+    assert_eq!(s.value, None);
+    let unpriced: Vec<&str> = s.unpriced.iter().map(|i| i.isin.as_str()).collect();
+    assert_eq!(unpriced, [ACME, GLOBEX]);
+    assert_eq!(s.cash[1].balance, usd("-201"));
+    assert_eq!(s.cash[1].base, None);
+    assert_eq!(s.cash_value, None);
+    // EUR-only flows are still known; GLOBEX's Base-Currency cost is not.
+    assert_eq!(s.net_invested, Some(eur("900")));
+    assert_eq!(s.total_return.interest, Some(eur("0.12")));
+    assert_eq!(s.total_return.realized_pl, None);
+    assert_eq!(s.total_return.unrealized_pl, None);
+    assert_eq!(s.total_return.total, None);
+    assert_eq!(s.total_return.total_pct, None);
+}
+
+#[test]
+fn an_empty_portfolio_has_zero_value_and_no_history() {
+    let w = world();
+    let s = summary(&w, "2026-11-27");
+    assert_eq!(s.value, Some(eur("0")));
+    assert!(s.cash.is_empty());
+    assert_eq!(s.net_invested, Some(eur("0")));
+    assert_eq!(s.total_return.total, Some(eur("0")));
+    assert_eq!(s.total_return.total_pct, None);
+    let history = w.spectra.value_history(&query("2026-11-27")).unwrap();
+    assert!(history.points.is_empty());
+}
+
+fn point(p: &ValuePoint) -> (String, Option<Money>, Option<Money>) {
+    (p.date.to_string(), p.value, p.net_invested)
+}
+
+#[test]
+fn value_history_reconstructs_each_day_with_carried_closes_and_daily_rates() {
+    let w = world();
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            cash("02-11-2026", "iDEAL Deposit", "1000,00"),
+            order(
+                "03-11-2026",
+                1,
+                &acme(),
+                "Koop 10 @ 45,5 EUR",
+                "EUR",
+                "-455,00",
+            ),
+            order(
+                "05-11-2026",
+                2,
+                &globex(),
+                "Koop 2 @ 100 USD",
+                "USD",
+                "-200,00",
+            ),
+            cash("09-11-2026", "Processed Flatex Withdrawal", "-100,00"),
+            vec![
+                format!(
+                    "10-11-2026,07:30,10-11-2026,{},\"SPLIT AANPASSING: 20 ACME HOLDING NV @ 22,75 EUR ({ACME})\",,EUR,\"-455,00\",EUR,\"0,00\",",
+                    acme()
+                ),
+                format!(
+                    "10-11-2026,07:30,10-11-2026,{},\"SPLIT AANPASSING: 10 ACME HOLDING NV @ 45,5 EUR ({ACME})\",,EUR,\"455,00\",EUR,\"0,00\",",
+                    acme()
+                ),
+            ],
+        ],
+    );
+    // ACME has no close on its purchase day (a gap) and none on the 5th.
+    for (day, close) in [("04", "47"), ("06", "48"), ("10", "24"), ("11", "25")] {
+        w.prices
+            .close("NA", "ACME", "EUR", date(&format!("2026-11-{day}")), close);
+    }
+    for (day, close) in [("05", "100"), ("06", "105"), ("11", "110")] {
+        w.prices
+            .close("US", "GLBX", "USD", date(&format!("2026-11-{day}")), close);
+    }
+    w.fx.rate("USD", date("2026-11-02"), "1.25");
+    w.fx.rate("USD", date("2026-11-09"), "1");
+    refresh(&w.spectra, "2026-11-11");
+
+    let history = w.spectra.value_history(&query("2026-11-11")).unwrap();
+    assert_eq!(history.base_currency, ccy("EUR"));
+    let points: Vec<_> = history.points.iter().map(point).collect();
+    let row =
+        |d: &str, v: Option<&str>, n: &str| (format!("2026-11-{d}"), v.map(eur), Some(eur(n)));
+    assert_eq!(
+        points,
+        [
+            // Cash only.
+            row("02", Some("1000"), "1000"),
+            // ACME held but not yet priced: a gap, not zero.
+            row("03", None, "1000"),
+            // 10 × 47 + 544 EUR cash.
+            row("04", Some("1014"), "1000"),
+            // ACME carried at 47; 200 USD of GLOBEX and −201 USD cash at 1.25.
+            row("05", Some("1013.2"), "1000"),
+            row("06", Some("1031.2"), "1000"),
+            // The weekend carries Friday's closes.
+            row("07", Some("1031.2"), "1000"),
+            row("08", Some("1031.2"), "1000"),
+            // New rate; 100 EUR withdrawn.
+            row("09", Some("933"), "900"),
+            // Split: 20 × 24.
+            row("10", Some("933"), "900"),
+            row("11", Some("963"), "900"),
+        ]
+    );
+}
+
+#[test]
+fn before_an_isin_change_the_holding_is_valued_at_its_new_instruments_closes() {
+    const NEWCO: &str = "NL0000000057";
+    let w = world();
+    let newco = format!("ACME GROUP NV,{NEWCO}");
+    let isin_change = |product: &str, description: &str, amount: &str| {
+        format!(
+            "04-11-2026,07:30,04-11-2026,{product},\"{description}\",,EUR,\"{amount}\",EUR,\"0,00\","
+        )
+    };
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            order(
+                "02-11-2026",
+                1,
+                &acme(),
+                "Koop 10 @ 45,5 EUR",
+                "EUR",
+                "-455,00",
+            ),
+            vec![
+                isin_change(
+                    &newco,
+                    "ISIN CHANGE: Buy 10 ACME GROUP NV@45,5 EUR",
+                    "-455,00",
+                ),
+                isin_change(
+                    &acme(),
+                    "ISIN CHANGE: Sell 10 ACME HOLDING NV@45,5 EUR",
+                    "455,00",
+                ),
+            ],
+        ],
+    );
+    // Only the new ISIN resolves, priced from the first Trade of the old one.
+    let resolver =
+        Arc::new(FakeResolver::new("FakeFIGI").with(NEWCO, vec![listing("NA", "ACMG", "EUR")]));
+    let spectra = w.spectra.with_providers(
+        Providers::none()
+            .with_resolver(resolver)
+            .with_prices(w.prices.clone()),
+    );
+    w.prices
+        .close("NA", "ACMG", "EUR", date("2026-11-02"), "46");
+    w.prices
+        .close("NA", "ACMG", "EUR", date("2026-11-04"), "48");
+    refresh(&spectra, "2026-11-04");
+
+    let history = spectra.value_history(&query("2026-11-04")).unwrap();
+    let values: Vec<_> = history.points.iter().map(|p| p.value).collect();
+    // Cash −456 EUR plus 10 units.
+    assert_eq!(values, [Some(eur("4")), Some(eur("4")), Some(eur("24"))]);
+}
