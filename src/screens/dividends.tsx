@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 
 import {
   dividendSummary,
+  type BaseDividendAmounts,
   type DividendAmounts,
   type DividendPeriod,
   type DividendSummary,
@@ -33,6 +34,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useMarketData } from "@/hooks/use-market-data"
 
 export function DividendsScreen() {
   return (
@@ -45,6 +47,7 @@ export function DividendsScreen() {
 function Dividends() {
   const [summary, setSummary] = useState<DividendSummary>()
   const [loadError, setLoadError] = useState<Error>()
+  const market = useMarketData()
 
   useEffect(() => {
     let cancelled = false
@@ -55,7 +58,7 @@ function Dividends() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [market.version])
 
   if (loadError) {
     return (
@@ -76,9 +79,24 @@ function Dividends() {
   return (
     <div className="flex flex-col gap-4 p-4 lg:p-6">
       <div className="grid gap-4 md:grid-cols-3">
-        <TotalsCard title="This year" amounts={summary.thisYear} />
-        <TotalsCard title="Last year" amounts={summary.lastYear} />
-        <TotalsCard title="All time" amounts={summary.allTime} />
+        <TotalsCard
+          title="This year"
+          amounts={summary.thisYear}
+          base={summary.thisYearBase}
+          baseCurrency={summary.baseCurrency}
+        />
+        <TotalsCard
+          title="Last year"
+          amounts={summary.lastYear}
+          base={summary.lastYearBase}
+          baseCurrency={summary.baseCurrency}
+        />
+        <TotalsCard
+          title="All time"
+          amounts={summary.allTime}
+          base={summary.allTimeBase}
+          baseCurrency={summary.baseCurrency}
+        />
       </div>
       <DividendChart summary={summary} />
       <InstrumentTable summary={summary} />
@@ -86,35 +104,53 @@ function Dividends() {
   )
 }
 
-/** Net Dividends, with Withholding Tax and settled amounts, per currency. */
+/**
+ * Net Dividends in the Base Currency (each at the ECB rate of its date),
+ * with the amounts per original currency below.
+ */
 function TotalsCard({
   title,
   amounts,
+  base,
+  baseCurrency,
 }: {
   title: string
   amounts: DividendAmounts[]
+  base: BaseDividendAmounts | null
+  baseCurrency: string
 }) {
   return (
     <Card>
       <CardHeader>
-        <CardDescription>{title} · net</CardDescription>
+        <CardDescription>
+          {title} · net in {baseCurrency}
+        </CardDescription>
         {amounts.length === 0 ? (
           <CardTitle className="text-2xl text-muted-foreground">None</CardTitle>
+        ) : base ? (
+          <CardTitle className="text-2xl font-semibold tabular-nums">
+            {formatMoney(base.net)}
+          </CardTitle>
         ) : (
-          amounts.map((a) => (
-            <CardTitle
-              key={a.net.currency}
-              className="text-2xl font-semibold tabular-nums"
-            >
-              {formatMoney(a.net)}
-            </CardTitle>
-          ))
+          <CardTitle
+            className="text-2xl text-muted-foreground"
+            title="An exchange rate is missing; refresh market data (or leave Offline Mode)."
+          >
+            —
+          </CardTitle>
         )}
+        {base && amounts.length > 0 ? (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            Gross {formatMoney(base.gross)} · Withholding Tax{" "}
+            {formatMoney(base.withholdingTax)}
+          </span>
+        ) : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-1 text-xs text-muted-foreground">
         {amounts.map((a) => (
           <div key={a.net.currency} className="tabular-nums">
-            Gross {formatMoney(a.gross)} · Withholding Tax{" "}
+            Paid in {a.net.currency}: net {formatMoney(a.net)} · gross{" "}
+            {formatMoney(a.gross)} · Withholding Tax{" "}
             {formatMoney(a.withholdingTax)}
             <Settled settled={a.settled} />
           </div>
@@ -275,6 +311,9 @@ function InstrumentTable({ summary }: { summary: DividendSummary }) {
             <TableHead className="text-right">Withholding Tax</TableHead>
             <TableHead className="text-right">Net</TableHead>
             <TableHead className="text-right">Settled</TableHead>
+            <TableHead className="text-right">
+              Net in {summary.baseCurrency}
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -296,6 +335,7 @@ function InstrumentTable({ summary }: { summary: DividendSummary }) {
               <MoneyCell values={row.amounts.map((a) => a.withholdingTax)} />
               <MoneyCell values={row.amounts.map((a) => a.net)} />
               <MoneyCell values={row.amounts.flatMap((a) => a.settled)} />
+              <MoneyCell values={row.base ? [row.base.net] : []} />
             </TableRow>
           ))}
         </TableBody>

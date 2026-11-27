@@ -96,6 +96,9 @@ pub fn run() {
             commands::market_settings,
             commands::set_eodhd_key,
             commands::set_price_provider_order,
+            commands::settings,
+            commands::set_base_currency,
+            commands::set_offline_mode,
         ])
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {

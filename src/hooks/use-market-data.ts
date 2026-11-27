@@ -37,13 +37,21 @@ export async function track(run: () => Promise<RefreshReport>) {
     const report = await run()
     set({
       refreshing: false,
-      report: report.skipped ? state.report : report,
+      report: report.skipped && !report.offline ? state.report : report,
       error: undefined,
       version: report.skipped ? state.version : state.version + 1,
     })
   } catch (error) {
     set({ refreshing: false, error: error as Error })
   }
+}
+
+/**
+ * Makes views reload without a refresh, e.g. after the Base Currency
+ * changed (every amount is revalued).
+ */
+export function invalidate() {
+  set({ version: state.version + 1 })
 }
 
 /** Refresh on launch, then offer one every hour (the core keeps it daily). */

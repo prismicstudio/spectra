@@ -148,18 +148,32 @@ function DetailView({
         />
         <Stat
           label="Market value"
-          value={money(valuation?.marketValue)}
+          value={money(valuation?.base?.marketValue ?? valuation?.marketValue)}
           sub={
             valuation
-              ? `${formatMoney(valuation.price.close)} on ${valuation.price.date}${valuation.price.stale ? " (stale)" : ""} · ${valuation.ticker}`
+              ? `${valuation.base && valuation.base.marketValue.currency !== valuation.marketValue.currency ? `${formatMoney(valuation.marketValue)} · ` : ""}${formatMoney(valuation.price.close)} on ${valuation.price.date}${valuation.price.stale ? " (stale)" : ""} · ${valuation.ticker}`
               : undefined
           }
         />
         <Stat
           label="Unrealized P/L"
-          value={money(valuation?.unrealizedPl ?? undefined)}
-          tone={tone(valuation?.unrealizedPl ?? undefined)}
-          sub={percent(valuation?.unrealizedPlPct)}
+          value={money(
+            (valuation?.base ?? valuation)?.unrealizedPl ?? undefined
+          )}
+          tone={tone((valuation?.base ?? valuation)?.unrealizedPl ?? undefined)}
+          sub={
+            [
+              percent((valuation?.base ?? valuation)?.unrealizedPlPct),
+              valuation?.base
+                ? secondary(
+                    valuation.unrealizedPl ?? undefined,
+                    valuation.base.unrealizedPl ?? undefined
+                  )
+                : undefined,
+            ]
+              .filter(Boolean)
+              .join(" · ") || undefined
+          }
         />
         <Stat
           label="Realized P/L"
@@ -191,7 +205,10 @@ function DetailView({
                     (t) =>
                       `${formatMoney(t.gross)} gross · ${formatMoney(t.withholdingTax)} tax · ${formatMoney(t.net)} net`
                   )
-                  .join("  |  ")}
+                  .join("  |  ") +
+                (detail.dividendTotals.length > 0 && detail.dividendTotalsBase
+                  ? `  =  ${formatMoney(detail.dividendTotalsBase.net)} net in ${detail.dividendTotalsBase.net.currency}`
+                  : "")}
           </CardDescription>
         </CardHeader>
         {detail.dividends.length > 0 ? (

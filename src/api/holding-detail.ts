@@ -1,6 +1,9 @@
 import { z } from "zod"
 
-import { DividendAmountsSchema } from "@/api/dividends"
+import {
+  BaseDividendAmountsSchema,
+  DividendAmountsSchema,
+} from "@/api/dividends"
 import { HoldingSchema } from "@/api/holdings"
 import { ListingSchema } from "@/api/market"
 import { MoneySchema } from "@/api/money"
@@ -15,6 +18,8 @@ export const HoldingDividendSchema = z.object({
   withholdingTax: MoneySchema,
   net: MoneySchema,
   settled: MoneySchema.nullable(),
+  /** At the ECB rate of its date; null without a rate. */
+  base: BaseDividendAmountsSchema.nullable(),
 })
 
 export type HoldingDividend = z.infer<typeof HoldingDividendSchema>
@@ -31,6 +36,7 @@ export const HoldingDetailSchema = z.object({
   transactions: z.array(TransactionSchema),
   dividends: z.array(HoldingDividendSchema),
   dividendTotals: z.array(DividendAmountsSchema),
+  dividendTotalsBase: BaseDividendAmountsSchema.nullable(),
   yieldOnCost: YieldOnCostSchema.nullable(),
   listings: z.array(ListingSchema),
   sector: z.string().nullable(),

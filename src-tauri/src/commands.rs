@@ -9,9 +9,9 @@ use spectra_core::market::{
     ListingId, MarketSettings, PriceProviderOrder, RefreshReport, RefreshRequest, UreqClient,
 };
 use spectra_core::{
-    Account, AccountId, DividendQuery, DividendSummary, Holding, HoldingDetail, HoldingDetailQuery,
-    HoldingQuery, ImportFile, ImportId, ImportReport, ImportSummary, RawRow, RawRowId, Spectra,
-    Transaction, TransactionQuery, TransactionType,
+    Account, AccountId, Currency, DividendQuery, DividendSummary, Holding, HoldingDetail,
+    HoldingDetailQuery, HoldingQuery, ImportFile, ImportId, ImportReport, ImportSummary, RawRow,
+    RawRowId, Settings, Spectra, Transaction, TransactionQuery, TransactionType,
 };
 use tauri::State;
 
@@ -270,4 +270,19 @@ pub fn set_price_provider_order(
         s.set_price_provider_order(order)?;
         configure_providers(s)
     })
+}
+
+#[tauri::command]
+pub fn settings(core: State<'_, Core>) -> CommandResult<Settings> {
+    core.with(|s| s.settings())
+}
+
+#[tauri::command]
+pub fn set_base_currency(core: State<'_, Core>, currency: Currency) -> CommandResult<()> {
+    core.with(|s| s.set_base_currency(currency))
+}
+
+#[tauri::command]
+pub fn set_offline_mode(core: State<'_, Core>, offline: bool) -> CommandResult<()> {
+    core.with(|s| s.set_offline_mode(offline))
 }

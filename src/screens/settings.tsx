@@ -17,6 +17,7 @@ import {
   restoreDatabase,
 } from "@/api/data"
 import type { ImportSummary } from "@/api/imports"
+import { GeneralCard, PrivacyCard } from "@/components/general-settings"
 import { MarketDataCard } from "@/components/market-data-settings"
 import { Button } from "@/components/ui/button"
 import {
@@ -39,6 +40,7 @@ export function SettingsScreen() {
 
   return (
     <div className="flex flex-col gap-6 p-4 lg:p-6">
+      <GeneralCard />
       <AccountsCard
         {...accounts}
         remove={async (id) => {
@@ -48,6 +50,7 @@ export function SettingsScreen() {
       />
       <ImportsCard {...imports} accounts={accounts.accounts} />
       <MarketDataCard />
+      <PrivacyCard />
       <DataCard />
     </div>
   )

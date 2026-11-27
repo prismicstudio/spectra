@@ -12,7 +12,17 @@ export const PriceQuoteSchema = z.object({
   stale: z.boolean(),
 })
 
-/** Mirrors `spectra_core::market::Valuation` (trading currency). */
+/** Mirrors `spectra_core::market::BaseValuation` (Base Currency). */
+export const BaseValuationSchema = z.object({
+  marketValue: MoneySchema,
+  unrealizedPl: MoneySchema.nullable(),
+  unrealizedPlPct: z.string().nullable(),
+})
+
+/**
+ * Mirrors `spectra_core::market::Valuation`: trading currency, with the
+ * Base Currency figures in `base` (null without an FX rate).
+ */
 export const ValuationSchema = z.object({
   exchange: z.string(),
   ticker: z.string(),
@@ -21,6 +31,7 @@ export const ValuationSchema = z.object({
   unrealizedPl: MoneySchema.nullable(),
   unrealizedPlPct: z.string().nullable(),
   weight: z.string().nullable(),
+  base: BaseValuationSchema.nullable(),
 })
 
 export type Valuation = z.infer<typeof ValuationSchema>
@@ -28,9 +39,12 @@ export type Valuation = z.infer<typeof ValuationSchema>
 /** Mirrors `spectra_core::market::RefreshReport`. */
 export const RefreshReportSchema = z.object({
   skipped: z.boolean(),
+  /** Skipped because Offline Mode is on. */
+  offline: z.boolean(),
   resolved: z.array(z.string()),
   unresolved: z.array(z.string()),
   pricesAdded: z.number().int(),
+  ratesAdded: z.number().int(),
   failures: z.array(
     z.object({ subject: z.string(), source: z.string(), message: z.string() })
   ),

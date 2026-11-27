@@ -14,9 +14,20 @@ export const DividendAmountsSchema = z.object({
 
 export type DividendAmounts = z.infer<typeof DividendAmountsSchema>
 
+/** Mirrors `spectra_core::BaseDividendAmounts`: in the Base Currency. */
+export const BaseDividendAmountsSchema = z.object({
+  gross: MoneySchema,
+  withholdingTax: MoneySchema,
+  net: MoneySchema,
+})
+
+export type BaseDividendAmounts = z.infer<typeof BaseDividendAmountsSchema>
+
 export const DividendPeriodSchema = z.object({
   period: z.string(),
   amounts: z.array(DividendAmountsSchema),
+  /** Null while a Dividend in it has no FX rate yet. */
+  base: BaseDividendAmountsSchema.nullable(),
 })
 
 export type DividendPeriod = z.infer<typeof DividendPeriodSchema>
@@ -26,15 +37,20 @@ export const InstrumentDividendsSchema = z.object({
   dividends: z.number().int(),
   lastPaid: z.string(),
   amounts: z.array(DividendAmountsSchema),
+  base: BaseDividendAmountsSchema.nullable(),
 })
 
 export type InstrumentDividends = z.infer<typeof InstrumentDividendsSchema>
 
 /** Mirrors `spectra_core::DividendSummary`. */
 export const DividendSummarySchema = z.object({
+  baseCurrency: z.string(),
   thisYear: z.array(DividendAmountsSchema),
+  thisYearBase: BaseDividendAmountsSchema.nullable(),
   lastYear: z.array(DividendAmountsSchema),
+  lastYearBase: BaseDividendAmountsSchema.nullable(),
   allTime: z.array(DividendAmountsSchema),
+  allTimeBase: BaseDividendAmountsSchema.nullable(),
   byMonth: z.array(DividendPeriodSchema),
   byYear: z.array(DividendPeriodSchema),
   byInstrument: z.array(InstrumentDividendsSchema),

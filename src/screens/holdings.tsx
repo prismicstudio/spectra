@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router"
 import { RefreshCwIcon, TriangleAlertIcon } from "lucide-react"
 
@@ -26,6 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useAccounts } from "@/hooks/use-accounts"
 import { refresh, useMarketData } from "@/hooks/use-market-data"
 import { cn } from "@/lib/utils"
@@ -40,10 +41,27 @@ export function HoldingsScreen() {
 
 const PORTFOLIO = "portfolio"
 
+/** Amounts in the Base Currency (default) or each Instrument's trading currency. */
+type CurrencyView = "base" | "trading"
+
+/** The cost and valuation figures shown for a Holding in `view`. */
+function figures(holding: Holding, view: CurrencyView) {
+  const cost = view === "base" ? holding.base : holding.trading
+  const v = holding.valuation
+  const value = view === "base" ? v?.base : v
+  return {
+    cost,
+    marketValue: value?.marketValue,
+    unrealizedPl: value?.unrealizedPl ?? undefined,
+    unrealizedPlPct: value?.unrealizedPlPct,
+  }
+}
+
 function HoldingsView() {
   const { accounts } = useAccounts()
   const [scope, setScope] = useState<number | typeof PORTFOLIO>(PORTFOLIO)
   const [includeClosed, setIncludeClosed] = useState(false)
+  const [view, setView] = useState<CurrencyView>("base")
   const [holdings, setHoldings] = useState<Holding[]>()
   const [loadError, setLoadError] = useState<Error>()
   const market = useMarketData()
@@ -66,17 +84,22 @@ function HoldingsView() {
     }
   }, [scope, includeClosed, market.version])
 
+  // Each row with the figures of the current view, so sorting follows it.
+  const rows = useMemo(
+    () => holdings?.map((h) => ({ ...h, shown: figures(h, view) })),
+    [holdings, view]
+  )
   const { sorted, sort, toggle } = useSorted(
-    holdings,
+    rows,
     {
       instrument: (h) => h.instrument.name.toLowerCase(),
       quantity: (h) => Number(h.quantity),
-      averageCost: (h) => amount(h.base?.averageCost),
-      costValue: (h) => amount(h.base?.costValue),
-      realizedPl: (h) => amount(h.base?.realizedPl),
+      averageCost: (h) => amount(h.shown.cost?.averageCost),
+      costValue: (h) => amount(h.shown.cost?.costValue),
+      realizedPl: (h) => amount(h.shown.cost?.realizedPl),
       price: (h) => amount(h.valuation?.price.close),
-      marketValue: (h) => amount(h.valuation?.marketValue),
-      unrealizedPl: (h) => amount(h.valuation?.unrealizedPl ?? undefined),
+      marketValue: (h) => amount(h.shown.marketValue),
+      unrealizedPl: (h) => amount(h.shown.unrealizedPl),
       weight: (h) => numeric(h.valuation?.weight),
     },
     { key: "instrument", direction: "asc" }
@@ -93,6 +116,18 @@ function HoldingsView() {
           />
           Show closed positions
         </Label>
+        <ToggleGroup
+          value={[view]}
+          onValueChange={(value: string[]) =>
+            value[0] && setView(value[0] as CurrencyView)
+          }
+          variant="outline"
+          size="sm"
+          aria-label="Currency"
+        >
+          <ToggleGroupItem value="base">Base Currency</ToggleGroupItem>
+          <ToggleGroupItem value="trading">Trading currency</ToggleGroupItem>
+        </ToggleGroup>
         <div className="ml-auto flex items-center gap-3">
           <MarketStatus />
           <Button
@@ -201,6 +236,7 @@ function HoldingsView() {
                   <HoldingRow
                     key={`${holding.accountId ?? PORTFOLIO}-${holding.instrument.isin}`}
                     holding={holding}
+                    shown={holding.shown}
                   />
                 ))
               )}
@@ -212,12 +248,14 @@ function HoldingsView() {
   )
 }
 
-function HoldingRow({ holding }: { holding: Holding }) {
-  const { base, trading } = holding
-  const showTrading =
-    trading &&
-    base &&
-    trading.averageCost.currency !== base.averageCost.currency
+function HoldingRow({
+  holding,
+  shown,
+}: {
+  holding: Holding
+  shown: ReturnType<typeof figures>
+}) {
+  const { cost, marketValue, unrealizedPl, unrealizedPlPct } = shown
   return (
     <TableRow className={cn(holding.closed && "text-muted-foreground")}>
       <TableCell>
@@ -259,29 +297,19 @@ function HoldingRow({ holding }: { holding: Holding }) {
       <TableCell className="text-right tabular-nums">
         {holding.quantity}
       </TableCell>
-      <MoneyCell
-        value={base?.averageCost}
-        secondary={showTrading ? trading.averageCost : undefined}
-      />
-      <MoneyCell
-        value={base?.costValue}
-        secondary={showTrading ? trading.costValue : undefined}
-      />
+      <MoneyCell value={cost?.averageCost} />
+      <MoneyCell value={cost?.costValue} />
       <PriceCell valuation={holding.valuation} />
-      <MoneyCell value={holding.valuation?.marketValue} />
+      <MoneyCell value={marketValue} />
       <MoneyCell
-        value={holding.valuation?.unrealizedPl ?? undefined}
-        secondaryText={percent(holding.valuation?.unrealizedPlPct)}
+        value={unrealizedPl}
+        secondaryText={percent(unrealizedPlPct)}
         signed
       />
       <TableCell className="text-right tabular-nums">
         {percent(holding.valuation?.weight) ?? "—"}
       </TableCell>
-      <MoneyCell
-        value={base?.realizedPl}
-        secondary={showTrading ? trading.realizedPl : undefined}
-        signed
-      />
+      <MoneyCell value={cost?.realizedPl} signed />
     </TableRow>
   )
 }
@@ -426,6 +454,13 @@ function MarketStatus() {
     )
   }
   if (!report) return null
+  if (report.offline) {
+    return (
+      <span className="text-xs text-muted-foreground">
+        Offline Mode: showing stored prices and rates
+      </span>
+    )
+  }
   const rejected = report.disabledSources
   if (rejected.length > 0) {
     return (
