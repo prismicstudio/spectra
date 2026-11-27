@@ -59,6 +59,10 @@ impl BrokerAdapter for Degiro {
         "DEGIRO"
     }
 
+    fn rules_version(&self) -> u32 {
+        1
+    }
+
     fn columns(&self) -> &'static [&'static str] {
         &COLUMN_NAMES
     }

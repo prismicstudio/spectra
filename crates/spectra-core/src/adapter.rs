@@ -56,6 +56,11 @@ pub trait BrokerAdapter: Sync {
     fn id(&self) -> &'static str;
     /// Display name of the Broker.
     fn broker(&self) -> &'static str;
+    /// Version of the adapter's derivation (its grouping and Classification
+    /// Rules). Bump it whenever a change would derive different
+    /// Transactions from the same Raw Rows: Accounts are then re-derived the
+    /// next time a database is opened or restored.
+    fn rules_version(&self) -> u32;
     /// Display names of the columns of [`ParsedRow::cells`], in that order.
     fn columns(&self) -> &'static [&'static str];
     fn detect(&self, file: &ImportFile) -> Detection;
@@ -69,6 +74,16 @@ pub trait BrokerAdapter: Sync {
 
 /// Every Broker Adapter Spectra ships, consulted in order on import.
 pub static ADAPTERS: &[&dyn BrokerAdapter] = &[&Degiro];
+
+/// The derivation versions of every adapter, as stored with the
+/// Transactions they derived, e.g. `degiro:1`.
+pub(crate) fn rules_versions() -> String {
+    ADAPTERS
+        .iter()
+        .map(|a| format!("{}:{}", a.id(), a.rules_version()))
+        .collect::<Vec<_>>()
+        .join(",")
+}
 
 pub(crate) fn by_id(id: &str) -> Option<&'static dyn BrokerAdapter> {
     ADAPTERS.iter().copied().find(|a| a.id() == id)

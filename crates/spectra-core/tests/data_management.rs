@@ -311,3 +311,42 @@ fn restoring_a_backup_from_a_newer_spectra_is_rejected() {
 
     assert_restore_rejected(&mut spectra, &newer, "newer version of Spectra");
 }
+
+/// Makes the database at `path` look written by a Spectra whose
+/// Classification Rules differed: Transactions that today's rules would
+/// not derive, and no record of which rules derived them.
+fn derive_with_older_rules(path: &std::path::Path) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.execute_batch(
+        "UPDATE transactions SET type = 'unclassified';
+         DELETE FROM settings;",
+    )
+    .unwrap();
+}
+
+#[test]
+fn opening_a_database_derived_by_other_rules_rederives_every_account() {
+    let (dir, spectra, _) = file_workspace();
+    let before = snapshot(&spectra);
+    drop(spectra);
+    let path = dir.path().join("spectra.db");
+    derive_with_older_rules(&path);
+
+    let spectra = Spectra::open(&path).unwrap();
+
+    assert_eq!(snapshot(&spectra), before);
+}
+
+#[test]
+fn restoring_a_backup_derived_by_other_rules_rederives_every_account() {
+    let (dir, mut spectra, _) = file_workspace();
+    let before = snapshot(&spectra);
+    let backup = dir.path().join("backup.spectra");
+    spectra.backup_to(&backup).unwrap();
+    derive_with_older_rules(&backup);
+    spectra.delete_all_data().unwrap();
+
+    spectra.restore_from(&backup).unwrap();
+
+    assert_eq!(snapshot(&spectra), before);
+}

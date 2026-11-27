@@ -95,10 +95,12 @@ impl Spectra {
         migrations::apply(&mut conn, migrations::CORE_NAMESPACE, migrations::CORE)?;
         extension::migrate(&mut conn, &extensions)?;
         overrides::drop_pending_overrides(&conn, None)?;
-        Ok(Self {
+        let spectra = Self {
             conn,
             providers: Default::default(),
             extensions,
-        })
+        };
+        spectra.rederive_if_rules_changed()?;
+        Ok(spectra)
     }
 }

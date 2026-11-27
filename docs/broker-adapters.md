@@ -31,6 +31,7 @@ Unclassified ...) are used exactly as defined there. The storage model is
 pub trait BrokerAdapter: Sync {
     fn id(&self) -> &'static str;          // stored with each Import; never change it
     fn broker(&self) -> &'static str;      // display name
+    fn rules_version(&self) -> u32;        // bump when derivation changes
     fn columns(&self) -> &'static [&'static str]; // display names of ParsedRow::cells
     fn detect(&self, file: &ImportFile) -> Detection;
     fn parse(&self, file: &ImportFile) -> Result<ParsedFile>;
@@ -88,6 +89,12 @@ returns `DerivedTransaction`s. The contract:
 - `override_type`, when set, wins over every Classification Rule.
 - Derivation is a pure function of the rows and Overrides: the core wipes and
   re-derives the whole Account on every Import, Override and `rederive`.
+- Derivation is also versioned: `rules_version` is stored with the
+  Transactions it derived. **Bump it in any change that would derive
+  different Transactions from the same Raw Rows** (a Classification Rule, a
+  grouping rule, a details field). When a database is opened or restored
+  with Transactions derived under other versions, every Account is
+  re-derived, so a rule fix reaches existing data without a re-import.
 
 A `DerivedTransaction` has `date` (value date where the broker gives one),
 `transaction_type`, `instrument` (`InstrumentRef { isin, name }`), `amount`
@@ -261,7 +268,8 @@ the network.
 
 1. `brokers/<broker>/` with a type implementing `BrokerAdapter`; add it to
    `brokers/mod.rs` and `ADAPTERS`.
-2. A stable `id`, canonical columns and their display names.
+2. A stable `id`, a `rules_version` starting at 1, canonical columns and
+   their display names.
 3. `detect` that is strict about `Accepted` and explains `Rejected`.
 4. A Classification Rule table; unknown descriptions stay Unclassified.
 5. Grouping so every row lands in exactly one Transaction, with `Trade` and

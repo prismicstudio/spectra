@@ -176,6 +176,9 @@ struct Plan {
     derived: Vec<(DerivedTransaction, Vec<RowKey>)>,
 }
 
+/// Settings key of the rules that derived the stored Transactions.
+const DERIVATION_RULES: &str = "derivation_rules";
+
 impl Spectra {
     /// Reports what importing `file` into `account` would do. Writes nothing.
     pub fn preview_import(&self, account: AccountId, file: &ImportFile) -> Result<ImportReport> {
@@ -374,6 +377,24 @@ impl Spectra {
     pub fn rederive(&self, account: AccountId) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         self.rederive_account(&tx, account)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Re-derives every Account when the Transactions were derived by other
+    /// rules than the Broker Adapters' current ones (an older or newer
+    /// Spectra, or a database from before rules were versioned), then
+    /// records the current rules. Run on open and after a restore.
+    pub(crate) fn rederive_if_rules_changed(&self) -> Result<()> {
+        let current = adapter::rules_versions();
+        if self.setting(DERIVATION_RULES)?.as_deref() == Some(current.as_str()) {
+            return Ok(());
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        for account in self.list_accounts()? {
+            self.rederive_account(&tx, account.id)?;
+        }
+        self.set_setting(DERIVATION_RULES, Some(&current))?;
         tx.commit()?;
         Ok(())
     }

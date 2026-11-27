@@ -91,11 +91,15 @@ impl Spectra {
 
         // One step copies every page in a single write transaction.
         match Backup::new(&staging, &mut self.conn)?.step(-1)? {
-            StepResult::Done => Ok(()),
-            _ => Err(Error::Conflict(
-                "the database is busy; try restoring again".into(),
-            )),
+            StepResult::Done => {}
+            _ => {
+                return Err(Error::Conflict(
+                    "the database is busy; try restoring again".into(),
+                ));
+            }
         }
+        crate::overrides::drop_pending_overrides(&self.conn, None)?;
+        self.rederive_if_rules_changed()
     }
 
     /// Deletes the Import `id` with its Raw Rows, and re-derives its Account's
