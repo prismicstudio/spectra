@@ -32,6 +32,14 @@ impl Spectra {
         self.write_overrides(account, fingerprints, None)
     }
 
+    /// Drops the Overrides set while previewing an Import into `account`
+    /// that is not going to be committed: those whose Fingerprint no stored
+    /// Raw Row of the Account has. (Opening the database does the same for
+    /// every Account, since no preview outlives the app.)
+    pub fn cancel_import_preview(&self, account: AccountId) -> Result<()> {
+        drop_pending_overrides(&self.conn, Some(account))
+    }
+
     /// The review list: Raw Rows of Unclassified Transactions, of one Account
     /// or all, ascending by id.
     pub fn review_list(&self, account: Option<AccountId>) -> Result<Vec<RawRow>> {
@@ -82,4 +90,21 @@ impl Spectra {
         tx.commit()?;
         Ok(())
     }
+}
+
+/// Deletes the Overrides of `account` (or of every Account) that no stored
+/// Raw Row has the Fingerprint of: set during a preview never committed.
+pub(crate) fn drop_pending_overrides(
+    conn: &rusqlite::Connection,
+    account: Option<AccountId>,
+) -> Result<()> {
+    conn.execute(
+        "DELETE FROM overrides
+         WHERE (?1 IS NULL OR account_id = ?1)
+           AND NOT EXISTS (SELECT 1 FROM raw_rows r
+                           WHERE r.account_id = overrides.account_id
+                             AND r.fingerprint = overrides.fingerprint)",
+        [account.map(|a| a.0)],
+    )?;
+    Ok(())
 }

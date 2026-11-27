@@ -61,6 +61,11 @@ export function commitImport(accountId: Account["id"], path: string) {
   return command("commit_import", ImportReportSchema, { accountId, path })
 }
 
+/** Drops the Overrides assigned during a preview that is not committed. */
+export function cancelImportPreview(accountId: Account["id"]) {
+  return command("cancel_import_preview", z.null(), { accountId })
+}
+
 export function listImports() {
   return command("list_imports", z.array(ImportSummarySchema))
 }

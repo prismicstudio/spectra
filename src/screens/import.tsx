@@ -4,7 +4,12 @@ import { CheckCircle2Icon, FileUpIcon } from "lucide-react"
 import { Link } from "react-router"
 
 import type { Account } from "@/api/accounts"
-import { commitImport, previewImport, type ImportReport } from "@/api/imports"
+import {
+  cancelImportPreview,
+  commitImport,
+  previewImport,
+  type ImportReport,
+} from "@/api/imports"
 import { formatMoney } from "@/api/money"
 import { setOverride } from "@/api/overrides"
 import { transactionTypeLabels } from "@/api/transactions"
@@ -167,7 +172,15 @@ function ImportFlow({ accounts }: { accounts: Account[] }) {
               >
                 Import {step.report.newRows} new rows
               </Button>
-              <Button variant="ghost" onClick={() => setStep({ kind: "pick" })}>
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  run("Cancelling…", async () => {
+                    await cancelImportPreview(accountId)
+                    return { kind: "pick" }
+                  })
+                }
+              >
                 Cancel
               </Button>
             </div>

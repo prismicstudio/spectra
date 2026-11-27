@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use spectra_core::{AccountId, Error, Spectra, Transaction, TransactionType};
+use spectra_core::{AccountId, Error, ImportFile, Spectra, Transaction, TransactionType};
 
 /// A row no Classification Rule will ever match.
 const ODD_ROW: &str =
@@ -147,6 +147,53 @@ fn an_override_set_during_preview_applies_when_the_import_is_committed() {
     assert!(preview.unclassified.is_empty());
     spectra.commit_import(account.id, &export).unwrap();
     assert_eq!(type_of_row(&spectra, "Mysterieuze"), TransactionType::Fee);
+}
+
+fn override_in_preview(spectra: &Spectra, account: AccountId, export: &ImportFile) {
+    let preview = spectra.preview_import(account, export).unwrap();
+    let row = &preview.unclassified[0].rows[0];
+    spectra
+        .set_override(
+            account,
+            std::slice::from_ref(&row.fingerprint),
+            TransactionType::Fee,
+        )
+        .unwrap();
+}
+
+#[test]
+fn an_override_from_a_cancelled_preview_does_not_apply_to_a_later_import() {
+    let (spectra, account) = workspace();
+    let export = nl_export(&[ODD_ROW, DEPOSIT_ROW]);
+    override_in_preview(&spectra, account.id, &export);
+
+    spectra.cancel_import_preview(account.id).unwrap();
+
+    spectra.commit_import(account.id, &export).unwrap();
+    assert_eq!(
+        type_of_row(&spectra, "Mysterieuze"),
+        TransactionType::Unclassified
+    );
+}
+
+#[test]
+fn a_preview_left_open_when_the_app_closed_leaves_no_override_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("spectra.db");
+    let export = nl_export(&[ODD_ROW, DEPOSIT_ROW]);
+    let account = {
+        let spectra = Spectra::open(&path).unwrap();
+        let account = spectra.create_account("DEGIRO").unwrap().id;
+        override_in_preview(&spectra, account, &export);
+        account
+    };
+
+    let spectra = Spectra::open(&path).unwrap();
+    spectra.commit_import(account, &export).unwrap();
+    assert_eq!(
+        type_of_row(&spectra, "Mysterieuze"),
+        TransactionType::Unclassified
+    );
 }
 
 #[test]

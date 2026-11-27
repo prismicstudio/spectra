@@ -94,6 +94,7 @@ impl Spectra {
         conn.pragma_update(None, "foreign_keys", true)?;
         migrations::apply(&mut conn, migrations::CORE_NAMESPACE, migrations::CORE)?;
         extension::migrate(&mut conn, &extensions)?;
+        overrides::drop_pending_overrides(&conn, None)?;
         Ok(Self {
             conn,
             providers: Default::default(),

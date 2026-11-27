@@ -80,6 +80,7 @@ pub(crate) fn core_commands<R: tauri::Runtime>() -> crate::CommandSet<R> {
         rename_account,
         preview_import,
         commit_import,
+        cancel_import_preview,
         list_imports,
         list_transactions,
         database_path,
@@ -152,6 +153,11 @@ pub fn commit_import(
     path: PathBuf,
 ) -> CommandResult<ImportReport> {
     core.with(|s| s.commit_import(account_id, &ImportFile::read(&path)?))
+}
+
+#[tauri::command]
+pub fn cancel_import_preview(core: State<'_, Core>, account_id: AccountId) -> CommandResult<()> {
+    core.with(|s| s.cancel_import_preview(account_id))
 }
 
 #[tauri::command]
