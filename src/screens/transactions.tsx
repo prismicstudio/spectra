@@ -16,6 +16,7 @@ import {
   type TransactionQuery,
   type TransactionType,
 } from "@/api/transactions"
+import { LoadError } from "@/components/dashboard/figures"
 import { RawRowsTable } from "@/components/raw-rows-table"
 import { RequiresImports } from "@/components/requires-imports"
 import { SortableHead, useSorted } from "@/components/sortable-head"
@@ -32,19 +33,13 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import {
   Sheet,
   SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
   TableBody,
@@ -64,6 +59,9 @@ export function TransactionsScreen() {
 }
 
 const ALL = "all"
+
+/** Edge-to-edge on the sheet, first and last columns aligned with the sections. */
+const SHEET_TABLE = "[&_tr>*:first-child]:pl-8 [&_tr>*:last-child]:pr-8"
 
 interface Filters {
   from: string
@@ -181,29 +179,24 @@ function TransactionsLedger() {
   ]
 
   return (
-    <div className="flex flex-col gap-4 p-4 lg:p-6">
+    <div className="flex flex-col">
       {review.length > 0 ? (
-        <ReviewCard rows={review} onChanged={reload} />
+        <ReviewSection rows={review} onChanged={reload} />
       ) : null}
-      <div className="flex flex-wrap items-end gap-3">
-        <Label className="flex flex-col items-start gap-1 text-xs">
-          From
-          <Input
-            type="date"
-            value={filters.from}
-            onChange={(e) => set({ from: e.target.value })}
-            className="w-40"
-          />
-        </Label>
-        <Label className="flex flex-col items-start gap-1 text-xs">
-          To
-          <Input
-            type="date"
-            value={filters.to}
-            onChange={(e) => set({ to: e.target.value })}
-            className="w-40"
-          />
-        </Label>
+      <section
+        aria-label="Filters"
+        className="flex flex-wrap items-end gap-3 border-b px-8 py-4"
+      >
+        <DateFilter
+          label="From"
+          value={filters.from}
+          onChange={(from) => set({ from })}
+        />
+        <DateFilter
+          label="To"
+          value={filters.to}
+          onChange={(to) => set({ to })}
+        />
         <FilterSelect
           label="Transaction Type"
           items={typeItems}
@@ -231,90 +224,93 @@ function TransactionsLedger() {
           variant="ghost"
           onClick={() => setFilters(NO_FILTERS)}
           disabled={filters === NO_FILTERS}
+          className="text-muted-foreground"
         >
           Clear filters
         </Button>
-      </div>
+      </section>
       {loadError ? (
-        <p className="text-sm text-destructive">
-          Could not load Transactions: {loadError.message}
-        </p>
-      ) : sorted === undefined ? null : (
-        <div className="overflow-x-auto rounded-lg border">
-          <Table>
-            <TableHeader className="bg-muted">
-              <TableRow>
-                <SortableHead column="date" sort={sort} onSort={toggle}>
-                  Date
-                </SortableHead>
-                <SortableHead column="type" sort={sort} onSort={toggle}>
-                  Type
-                </SortableHead>
-                <SortableHead column="instrument" sort={sort} onSort={toggle}>
-                  Instrument
-                </SortableHead>
-                <SortableHead column="account" sort={sort} onSort={toggle}>
-                  Account
-                </SortableHead>
-                <TableHead>Description</TableHead>
-                <SortableHead
-                  column="amount"
-                  sort={sort}
-                  onSort={toggle}
-                  className="text-right"
+        <LoadError
+          what="Transactions"
+          error={loadError}
+          className="px-8 py-6"
+        />
+      ) : sorted === undefined ? (
+        <LedgerSkeleton />
+      ) : (
+        <Table className={SHEET_TABLE}>
+          <TableHeader>
+            <TableRow>
+              <SortableHead column="date" sort={sort} onSort={toggle}>
+                Date
+              </SortableHead>
+              <SortableHead column="type" sort={sort} onSort={toggle}>
+                Type
+              </SortableHead>
+              <SortableHead column="instrument" sort={sort} onSort={toggle}>
+                Instrument
+              </SortableHead>
+              <SortableHead column="account" sort={sort} onSort={toggle}>
+                Account
+              </SortableHead>
+              <TableHead>Description</TableHead>
+              <SortableHead
+                column="amount"
+                sort={sort}
+                onSort={toggle}
+                className="text-right"
+              >
+                Amount
+              </SortableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {sorted.length === 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell
+                  colSpan={6}
+                  className="py-12 text-center text-muted-foreground"
                 >
-                  Amount
-                </SortableHead>
+                  No Transactions match these filters.
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sorted.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    className="py-8 text-center text-muted-foreground"
-                  >
-                    No Transactions match these filters.
+            ) : (
+              sorted.map((transaction) => (
+                <TableRow
+                  key={transaction.id}
+                  className="cursor-pointer"
+                  onClick={() => setSelected(transaction)}
+                >
+                  <TableCell className="text-muted-foreground">
+                    {transaction.date}
+                  </TableCell>
+                  <TableCell>
+                    <TransactionTypeChip type={transaction.transactionType} />
+                  </TableCell>
+                  <TableCell>
+                    {transaction.instrument ? (
+                      <div className="flex flex-col">
+                        <span>{transaction.instrument.name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {transaction.instrument.isin}
+                        </span>
+                      </div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {accountNames.get(transaction.accountId)}
+                  </TableCell>
+                  <TableCell className="max-w-80 truncate text-muted-foreground">
+                    {transaction.description}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {amountLabel(transaction)}
                   </TableCell>
                 </TableRow>
-              ) : (
-                sorted.map((transaction) => (
-                  <TableRow
-                    key={transaction.id}
-                    className="cursor-pointer"
-                    onClick={() => setSelected(transaction)}
-                  >
-                    <TableCell className="tabular-nums">
-                      {transaction.date}
-                    </TableCell>
-                    <TableCell>
-                      <TransactionTypeChip type={transaction.transactionType} />
-                    </TableCell>
-                    <TableCell>
-                      {transaction.instrument ? (
-                        <div className="flex flex-col">
-                          <span>{transaction.instrument.name}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {transaction.instrument.isin}
-                          </span>
-                        </div>
-                      ) : null}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {accountNames.get(transaction.accountId)}
-                    </TableCell>
-                    <TableCell className="max-w-80 truncate text-muted-foreground">
-                      {transaction.description}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {amountLabel(transaction)}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
+              ))
+            )}
+          </TableBody>
+        </Table>
       )}
       <Sheet
         open={selected !== undefined}
@@ -331,7 +327,7 @@ function TransactionsLedger() {
 }
 
 /** The review list: rows no Classification Rule matched, awaiting an Override. */
-function ReviewCard({
+function ReviewSection({
   rows,
   onChanged,
 }: {
@@ -355,22 +351,25 @@ function ReviewCard({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Needs review ({rows.length})</CardTitle>
-        <CardDescription>
-          Rows Spectra could not classify. Assign a type to each; your choice is
-          kept across re-imports.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex max-h-[32rem] flex-col gap-3 overflow-y-auto text-sm">
-        {error ? <p className="text-destructive">{error}</p> : null}
+    <section aria-labelledby="needs-review" className="border-b px-8 py-6">
+      <h2 id="needs-review" className="text-sm font-medium">
+        Needs review{" "}
+        <span className="font-normal text-muted-foreground">{rows.length}</span>
+      </h2>
+      <p className="mt-0.5 text-[13px] text-muted-foreground">
+        Rows Spectra could not classify. Assign a type to each; your choice is
+        kept across re-imports.
+      </p>
+      {error ? (
+        <p role="alert" className="mt-3 text-[13px] text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <ul className="mt-4 max-h-[32rem] divide-y overflow-y-auto border-t text-[13px]">
         {rows.map((row) => (
-          <div
-            key={row.id}
-            className="flex flex-col gap-2 rounded-lg border p-3"
-          >
+          <li key={row.id} className="flex flex-col gap-2 py-3">
             <div className="flex flex-wrap items-center gap-3">
+              <TransactionTypeChip type="unclassified" />
               <span className="flex-1 text-muted-foreground">
                 {row.fileName}, row {row.rowNumber}
               </span>
@@ -384,10 +383,21 @@ function ReviewCard({
               columns={row.columns}
               rows={[{ key: row.id, cells: row.cells }]}
             />
-          </div>
+          </li>
         ))}
-      </CardContent>
-    </Card>
+      </ul>
+    </section>
+  )
+}
+
+/** Placeholder rows while the ledger loads. */
+function LedgerSkeleton() {
+  return (
+    <div aria-busy className="flex flex-col gap-3 px-8 py-4">
+      {Array.from({ length: 8 }, (_, i) => (
+        <Skeleton key={i} className="h-7 w-full" />
+      ))}
+    </div>
   )
 }
 
@@ -442,7 +452,7 @@ function TransactionDetail({
         </SheetDescription>
       </SheetHeader>
       <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-4">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-[13px]">
           <span className="text-muted-foreground">Change type</span>
           <TypePicker
             value={null}
@@ -475,10 +485,19 @@ function TransactionDetail({
           Changing the type sets an Override on these rows; Transactions are
           re-derived and the Override is kept across re-imports.
         </p>
-        {error ? <p className="text-destructive">{error}</p> : null}
+        {error ? (
+          <p role="alert" className="text-[13px] text-destructive">
+            {error}
+          </p>
+        ) : null}
         {rows ? (
           <div className="flex flex-col gap-2">
-            <h3 className="font-medium">Raw Rows ({rows.length})</h3>
+            <h3 className="text-sm font-medium">
+              Raw Rows{" "}
+              <span className="font-normal text-muted-foreground">
+                {rows.length}
+              </span>
+            </h3>
             <RawRowsTable
               columns={rows[0]?.columns ?? []}
               rows={rows.map((r) => ({ key: r.id, cells: r.cells }))}
@@ -509,7 +528,7 @@ function FilterSelect({
 
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs font-medium">{label}</span>
+      <span className="text-xs text-muted-foreground">{label}</span>
       <Select
         items={items}
         value={value}
@@ -532,5 +551,27 @@ function FilterSelect({
         </SelectContent>
       </Select>
     </div>
+  )
+}
+
+function DateFilter({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Label className="flex flex-col items-start gap-1 text-xs font-normal text-muted-foreground">
+      {label}
+      <Input
+        type="date"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-40 text-foreground"
+      />
+    </Label>
   )
 }
