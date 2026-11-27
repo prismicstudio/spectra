@@ -35,6 +35,8 @@ export const PortfolioSummarySchema = z.object({
   value: MoneySchema.nullable(),
   holdingsValue: MoneySchema.nullable(),
   unpriced: z.array(InstrumentRefSchema),
+  /** Holdings without a Base Currency cost: Realized P/L is unknown. */
+  uncosted: z.array(InstrumentRefSchema),
   cash: z.array(CashBalanceSchema),
   cashValue: MoneySchema.nullable(),
   netInvested: MoneySchema.nullable(),

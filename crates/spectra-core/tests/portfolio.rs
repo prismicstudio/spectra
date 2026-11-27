@@ -257,6 +257,9 @@ fn missing_prices_and_rates_leave_figures_unknown_not_zero() {
     assert_eq!(s.net_invested, Some(eur("900")));
     assert_eq!(s.total_return.interest, Some(eur("0.12")));
     assert_eq!(s.total_return.realized_pl, None);
+    // Named, so the Dashboard can say why Realized P/L is unknown.
+    let uncosted: Vec<&str> = s.uncosted.iter().map(|i| i.isin.as_str()).collect();
+    assert_eq!(uncosted, [GLOBEX]);
     assert_eq!(s.total_return.unrealized_pl, None);
     assert_eq!(s.total_return.total, None);
     assert_eq!(s.total_return.total_pct, None);

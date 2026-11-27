@@ -149,6 +149,13 @@ function TotalReturnCard({ summary }: { summary: PortfolioSummary }) {
       <Line label="Fees">
         {r.fees ? `−${formatMoney(r.fees)}` : <Unknown />}
       </Line>
+      {summary.uncosted.length > 0 && (
+        <p className="mt-1 flex items-start gap-1.5">
+          <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
+          Realized P/L needs an exchange rate for the cost of:{" "}
+          {summary.uncosted.map((i) => i.name).join(", ")}
+        </p>
+      )}
     </SummaryCard>
   )
 }

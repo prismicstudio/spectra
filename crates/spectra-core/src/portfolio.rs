@@ -72,6 +72,9 @@ pub struct PortfolioSummary {
     pub holdings_value: Option<Money>,
     /// Open Holdings without a price or rate, which leave the value unknown.
     pub unpriced: Vec<InstrumentRef>,
+    /// Holdings (open or closed) without a Base-Currency cost, for want of
+    /// a rate, which leave Realized P/L unknown.
+    pub uncosted: Vec<InstrumentRef>,
     /// Per currency, by code.
     pub cash: Vec<CashBalance>,
     pub cash_value: Option<Money>,
@@ -138,6 +141,11 @@ impl Spectra {
             open.iter().map(|h| Some(base_valuation(h)?.market_value)),
         );
         let unrealized_pl = total(base, open.iter().map(|h| base_valuation(h)?.unrealized_pl));
+        let uncosted = holdings
+            .iter()
+            .filter(|h| h.base.is_none())
+            .map(|h| h.instrument.clone())
+            .collect();
         let realized_pl = total(
             base,
             holdings.iter().map(|h| Some(h.base.as_ref()?.realized_pl)),
@@ -190,6 +198,7 @@ impl Spectra {
             value,
             holdings_value,
             unpriced,
+            uncosted,
             cash,
             cash_value,
             net_invested,
