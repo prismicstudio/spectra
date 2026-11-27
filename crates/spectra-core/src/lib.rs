@@ -6,6 +6,7 @@
 
 mod accounts;
 pub mod adapter;
+mod allocation;
 mod brokers;
 mod corporate_actions;
 mod data;
@@ -28,6 +29,7 @@ use std::path::Path;
 use rusqlite::Connection;
 
 pub use accounts::{Account, AccountId};
+pub use allocation::{Allocation, AllocationDimension, AllocationQuery, AllocationSlice};
 pub use chrono::NaiveDate;
 pub use corporate_actions::{CorporateAction, CorporateActionLeg};
 pub use dividends::{
