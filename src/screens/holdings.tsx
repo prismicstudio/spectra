@@ -53,13 +53,6 @@ const CURRENCY_VIEWS = [
 
 const COLUMNS = 9
 
-/**
- * Lets the table run edge to edge on the sheet while its first and last
- * columns line up with the screen's side padding.
- */
-const FLUSH =
-  "[&_td:first-child]:pl-8 [&_td:last-child]:pr-8 [&_th:first-child]:pl-8 [&_th:last-child]:pr-8"
-
 /** The cost and valuation figures shown for a Holding in `view`. */
 function figures(holding: Holding, view: CurrencyView) {
   const cost = view === "base" ? holding.base : holding.trading
@@ -156,7 +149,7 @@ function HoldingsView() {
       {loadError ? (
         <LoadError what="Holdings" error={loadError} className="px-8 py-4" />
       ) : (
-        <Table className={FLUSH}>
+        <Table flush>
           <TableHeader>
             <TableRow>
               <SortableHead column="instrument" sort={sort} onSort={toggle}>

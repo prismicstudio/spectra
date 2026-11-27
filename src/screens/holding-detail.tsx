@@ -201,7 +201,7 @@ function DetailView({
         }
       >
         {detail.dividends.length > 0 ? (
-          <Table className={FLUSH}>
+          <Table flush>
             <TableHeader>
               <TableRow>
                 <TableHead>Date</TableHead>
@@ -227,7 +227,7 @@ function DetailView({
       </Section>
 
       <Section title="Transactions">
-        <Table className={FLUSH}>
+        <Table flush>
           <TableHeader>
             <TableRow>
               <TableHead>Date</TableHead>
@@ -255,13 +255,6 @@ function DetailView({
     </>
   )
 }
-
-/**
- * Lets a table run edge to edge on the sheet while its first and last
- * columns line up with the screen's side padding.
- */
-const FLUSH =
-  "[&_td:first-child]:pl-8 [&_td:last-child]:pr-8 [&_th:first-child]:pl-8 [&_th:last-child]:pr-8"
 
 /** A titled part of the sheet, divided from the one above by a hairline. */
 function Section({

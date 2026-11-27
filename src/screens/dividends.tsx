@@ -196,9 +196,6 @@ const GRANULARITIES = [
   { value: "year", label: "Year" },
 ] as const satisfies readonly { value: Granularity; label: string }[]
 
-/** Edge-to-edge on the sheet, first and last columns aligned with the sections. */
-const SHEET_TABLE = "[&_tr>*:first-child]:pl-8 [&_tr>*:last-child]:pr-8"
-
 function DividendChart({ summary }: { summary: DividendSummary }) {
   const currencies = summary.allTime.map((a) => a.net.currency)
   const [currency, setCurrency] = useState(currencies[0])
@@ -341,7 +338,7 @@ function InstrumentTable({ summary }: { summary: DividendSummary }) {
       <h2 id="by-instrument" className="mb-2 px-8 text-sm font-medium">
         By Instrument
       </h2>
-      <Table className={SHEET_TABLE}>
+      <Table flush>
         <TableHeader>
           <TableRow>
             <TableHead>Instrument</TableHead>

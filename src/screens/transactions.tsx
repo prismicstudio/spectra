@@ -60,9 +60,6 @@ export function TransactionsScreen() {
 
 const ALL = "all"
 
-/** Edge-to-edge on the sheet, first and last columns aligned with the sections. */
-const SHEET_TABLE = "[&_tr>*:first-child]:pl-8 [&_tr>*:last-child]:pr-8"
-
 interface Filters {
   from: string
   to: string
@@ -238,7 +235,7 @@ function TransactionsLedger() {
       ) : sorted === undefined ? (
         <LedgerSkeleton />
       ) : (
-        <Table className={SHEET_TABLE}>
+        <Table flush>
           <TableHeader>
             <TableRow>
               <SortableHead column="date" sort={sort} onSort={toggle}>

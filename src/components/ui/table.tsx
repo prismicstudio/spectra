@@ -7,8 +7,15 @@ import { cn } from "cn"
  * Hairline table for dense data on the sheet: no outer frame or header fill,
  * quiet muted column headers, 1px row dividers and tabular figures. Place it
  * straight on the sheet (inside a section), not in a bordered box.
+ *
+ * `flush` runs the table edge to edge on the sheet while its first and last
+ * columns line up with the screen's side padding.
  */
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+function Table({
+  className,
+  flush = false,
+  ...props
+}: React.ComponentProps<"table"> & { flush?: boolean }) {
   return (
     <div
       data-slot="table-container"
@@ -16,7 +23,11 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
     >
       <table
         data-slot="table"
-        className={cn("w-full caption-bottom text-[13px]", className)}
+        className={cn(
+          "w-full caption-bottom text-[13px]",
+          flush && "[&_tr>*:first-child]:pl-8 [&_tr>*:last-child]:pr-8",
+          className
+        )}
         {...props}
       />
     </div>
