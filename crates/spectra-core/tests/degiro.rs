@@ -90,9 +90,7 @@ fn a_withdrawal_sequence_is_one_withdrawal_and_an_internal_pair() {
         )
         .unwrap();
 
-    let transactions = spectra
-        .list_transactions(&TransactionQuery::default())
-        .unwrap();
+    let transactions = spectra.list_transactions(&every_type()).unwrap();
     let withdrawals: Vec<_> = transactions
         .iter()
         .filter(|t| t.transaction_type == TransactionType::Withdrawal)
@@ -154,9 +152,7 @@ fn ideal_reservations_pair_up_as_internal_around_the_deposit() {
         )
         .unwrap();
 
-    let transactions = spectra
-        .list_transactions(&TransactionQuery::default())
-        .unwrap();
+    let transactions = spectra.list_transactions(&every_type()).unwrap();
     assert_eq!(transactions.len(), 2);
     let internal = transactions
         .iter()
@@ -181,9 +177,7 @@ fn flatex_transfers_and_cash_sweeps_are_internal() {
         )
         .unwrap();
 
-    let transactions = spectra
-        .list_transactions(&TransactionQuery::default())
-        .unwrap();
+    let transactions = spectra.list_transactions(&every_type()).unwrap();
     assert!(
         transactions
             .iter()
@@ -266,9 +260,7 @@ fn the_sample_export_accounts_for_every_row() {
             (TransactionType::Internal, 10),
         ]
     );
-    let transactions = spectra
-        .list_transactions(&TransactionQuery::default())
-        .unwrap();
+    let transactions = spectra.list_transactions(&every_type()).unwrap();
     let rows: usize = transactions.iter().map(|t| t.raw_row_ids.len()).sum();
     assert_eq!(rows, 39, "every Raw Row is in exactly one Transaction");
 }
@@ -420,4 +412,39 @@ fn numbers_use_the_decimal_comma_regardless_of_header_language() {
             ),
         ]
     );
+}
+
+#[test]
+fn the_ledger_leaves_out_internal_transactions_unless_asked_for() {
+    let (spectra, account) = workspace();
+    spectra
+        .commit_import(
+            account.id,
+            &nl_export(&[
+                "19-06-2024,21:40,20-06-2024,,,Processed Flatex Withdrawal,,EUR,\"200,00\",EUR,\"639,70\",",
+                "19-06-2024,21:40,20-06-2024,,,flatex terugstorting,,EUR,\"-200,00\",EUR,\"439,70\",",
+                "19-06-2024,11:02,19-06-2024,,,Processed Flatex Withdrawal,,EUR,\"-200,00\",EUR,\"639,70\",",
+            ]),
+        )
+        .unwrap();
+
+    let ledger = spectra
+        .list_transactions(&TransactionQuery::default())
+        .unwrap();
+    assert_eq!(
+        ledger
+            .iter()
+            .map(|t| t.transaction_type)
+            .collect::<Vec<_>>(),
+        vec![TransactionType::Withdrawal]
+    );
+
+    let internal = spectra
+        .list_transactions(&TransactionQuery {
+            types: vec![TransactionType::Internal],
+            ..TransactionQuery::default()
+        })
+        .unwrap();
+    assert_eq!(internal.len(), 1);
+    assert_eq!(internal[0].raw_row_ids.len(), 2);
 }

@@ -38,3 +38,12 @@ pub fn export(header: &str, rows: &[&str]) -> ImportFile {
     }
     ImportFile::new("Account.csv", csv.into_bytes())
 }
+
+/// Every Transaction, Internal ones included (the default ledger leaves
+/// them out).
+pub fn every_type() -> spectra_core::TransactionQuery {
+    spectra_core::TransactionQuery {
+        types: spectra_core::TransactionType::ALL.to_vec(),
+        ..Default::default()
+    }
+}

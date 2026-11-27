@@ -163,7 +163,7 @@ function TransactionsLedger() {
     setFilters((current) => ({ ...current, ...patch }))
 
   const typeItems = [
-    { label: "All types", value: ALL },
+    { label: "All types but Internal", value: ALL },
     ...TransactionTypeSchema.options.map((type) => ({
       label: transactionTypeLabels[type],
       value: type,

@@ -66,7 +66,10 @@ fn imported_nl() -> Option<(Spectra, Account, ImportReport, PathBuf)> {
 
 fn transactions(spectra: &Spectra) -> Vec<Transaction> {
     spectra
-        .list_transactions(&TransactionQuery::default())
+        .list_transactions(&TransactionQuery {
+            types: TransactionType::ALL.to_vec(),
+            ..TransactionQuery::default()
+        })
         .unwrap()
 }
 

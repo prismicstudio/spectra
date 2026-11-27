@@ -16,7 +16,7 @@ const FEE: &str =
 
 fn types(spectra: &Spectra) -> Vec<TransactionType> {
     let mut types: Vec<_> = spectra
-        .list_transactions(&TransactionQuery::default())
+        .list_transactions(&every_type())
         .unwrap()
         .into_iter()
         .map(|t| t.transaction_type)

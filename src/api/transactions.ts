@@ -62,7 +62,7 @@ export interface TransactionQuery {
   from?: string
   /** ISO date, inclusive. */
   to?: string
-  /** Empty or omitted means every type. */
+  /** Empty or omitted means every type except Internal. */
   types?: TransactionType[]
   isin?: string
 }

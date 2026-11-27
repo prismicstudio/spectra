@@ -165,7 +165,8 @@ pub struct Transaction {
     pub raw_row_ids: Vec<RawRowId>,
 }
 
-/// Filter for [`Spectra::list_transactions`]. Empty means everything.
+/// Filter for [`Spectra::list_transactions`]. Empty means the whole ledger,
+/// which leaves out Internal Transactions unless they are asked for by type.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TransactionQuery {
@@ -174,7 +175,7 @@ pub struct TransactionQuery {
     pub from: Option<NaiveDate>,
     /// Latest date, inclusive.
     pub to: Option<NaiveDate>,
-    /// Only these Transaction Types; empty means all.
+    /// Only these Transaction Types; empty means every type but Internal.
     pub types: Vec<TransactionType>,
     /// Only Transactions of the Instrument with this ISIN.
     pub isin: Option<String>,
@@ -194,7 +195,9 @@ pub struct DerivedTransaction {
 }
 
 impl Spectra {
-    /// Transactions matching `query`, newest first.
+    /// Transactions matching `query`, newest first. Internal Transactions
+    /// (the broker moving money between its own accounts) are not part of
+    /// the ledger and only listed when `query.types` names them.
     pub fn list_transactions(&self, query: &TransactionQuery) -> Result<Vec<Transaction>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, account_id, date, type, isin, instrument_name, amount, currency,
@@ -204,7 +207,8 @@ impl Spectra {
                AND (?2 IS NULL OR date >= ?2)
                AND (?3 IS NULL OR date <= ?3)
                AND (?4 IS NULL OR isin = ?4)
-               AND (?5 IS NULL OR type IN (SELECT value FROM json_each(?5)))
+               AND (?5 IS NULL AND type <> 'internal'
+                    OR type IN (SELECT value FROM json_each(?5)))
              ORDER BY date DESC, id DESC",
         )?;
         let types = (!query.types.is_empty())

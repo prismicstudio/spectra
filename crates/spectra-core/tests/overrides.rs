@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use spectra_core::{AccountId, Error, Spectra, Transaction, TransactionQuery, TransactionType};
+use spectra_core::{AccountId, Error, Spectra, Transaction, TransactionType};
 
 /// A row no Classification Rule will ever match.
 const ODD_ROW: &str =
@@ -10,9 +10,7 @@ const DEPOSIT_ROW: &str =
     "09-01-2024,01:05,08-01-2024,,,iDEAL Deposit,,EUR,\"1000,00\",EUR,\"1000,00\",";
 
 fn transactions(spectra: &Spectra) -> Vec<Transaction> {
-    spectra
-        .list_transactions(&TransactionQuery::default())
-        .unwrap()
+    spectra.list_transactions(&every_type()).unwrap()
 }
 
 fn type_of_row(spectra: &Spectra, description: &str) -> TransactionType {
