@@ -88,6 +88,7 @@ pub fn run() {
             commands::clear_override,
             commands::dividend_summary,
             commands::list_holdings,
+            commands::allocation,
             commands::refresh_market_data,
             commands::holding_detail,
             commands::set_listing_override,

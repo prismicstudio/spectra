@@ -9,9 +9,10 @@ use spectra_core::market::{
     ListingId, MarketSettings, PriceProviderOrder, RefreshReport, RefreshRequest, UreqClient,
 };
 use spectra_core::{
-    Account, AccountId, Currency, DividendQuery, DividendSummary, Holding, HoldingDetail,
-    HoldingDetailQuery, HoldingQuery, ImportFile, ImportId, ImportReport, ImportSummary, RawRow,
-    RawRowId, Settings, Spectra, Transaction, TransactionQuery, TransactionType,
+    Account, AccountId, Allocation, AllocationQuery, Currency, DividendQuery, DividendSummary,
+    Holding, HoldingDetail, HoldingDetailQuery, HoldingQuery, ImportFile, ImportId, ImportReport,
+    ImportSummary, RawRow, RawRowId, Settings, Spectra, Transaction, TransactionQuery,
+    TransactionType,
 };
 use tauri::State;
 
@@ -204,6 +205,11 @@ pub fn dividend_summary(
 #[tauri::command]
 pub fn list_holdings(core: State<'_, Core>, query: HoldingQuery) -> CommandResult<Vec<Holding>> {
     core.with(|s| s.list_holdings(&query))
+}
+
+#[tauri::command]
+pub fn allocation(core: State<'_, Core>, query: AllocationQuery) -> CommandResult<Allocation> {
+    core.with(|s| s.allocation(&query))
 }
 
 #[tauri::command]
