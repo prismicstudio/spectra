@@ -182,7 +182,7 @@ function TransactionsLedger() {
       ) : null}
       <section
         aria-label="Filters"
-        className="flex flex-wrap items-end gap-3 border-b px-8 py-4"
+        className="flex flex-wrap items-end gap-3 border-b px-sheet py-4"
       >
         <DateFilter
           label="From"
@@ -230,7 +230,7 @@ function TransactionsLedger() {
         <LoadError
           what="Transactions"
           error={loadError}
-          className="px-8 py-6"
+          className="px-sheet py-section"
         />
       ) : sorted === undefined ? (
         <LedgerSkeleton />
@@ -348,7 +348,10 @@ function ReviewSection({
   }
 
   return (
-    <section aria-labelledby="needs-review" className="border-b px-8 py-6">
+    <section
+      aria-labelledby="needs-review"
+      className="border-b px-sheet py-section"
+    >
       <h2 id="needs-review" className="text-sm font-medium">
         Needs review{" "}
         <span className="font-normal text-muted-foreground">{rows.length}</span>
@@ -390,7 +393,7 @@ function ReviewSection({
 /** Placeholder rows while the ledger loads. */
 function LedgerSkeleton() {
   return (
-    <div aria-busy className="flex flex-col gap-3 px-8 py-4">
+    <div aria-busy className="flex flex-col gap-3 px-sheet py-4">
       {Array.from({ length: 8 }, (_, i) => (
         <Skeleton key={i} className="h-7 w-full" />
       ))}

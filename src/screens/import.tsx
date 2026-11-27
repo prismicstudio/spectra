@@ -102,7 +102,7 @@ function ImportFlow({ accounts }: { accounts: Account[] }) {
   return (
     <div className="grid xl:grid-cols-[minmax(0,1fr)_320px]">
       <div className="min-w-0">
-        <section className="px-8 pt-8 pb-7">
+        <section className="px-sheet pt-8 pb-7">
           <h2 className="text-[17px] font-semibold tracking-tight">
             Import a broker export
           </h2>
@@ -225,7 +225,7 @@ function ReportSection({
   onAssign?: (fingerprints: string[], type: OverrideType) => Promise<void>
 }) {
   return (
-    <section className="border-t px-8 py-7">
+    <section className="border-t px-sheet py-section-lg">
       <header>
         <h2 className="flex items-center gap-2 text-sm font-medium">{title}</h2>
         <p className="mt-0.5 text-[13px] text-muted-foreground">
@@ -351,7 +351,7 @@ const exportSteps: ReactNode[] = [
 
 function ExportHelp() {
   return (
-    <aside className="border-t px-8 py-7 xl:border-t-0 xl:border-l">
+    <aside className="border-t px-sheet py-section-lg xl:border-t-0 xl:border-l">
       <h2 className="text-sm font-medium">How to export from DEGIRO</h2>
       <p className="mt-1 text-[13px] leading-relaxed text-pretty text-muted-foreground">
         Spectra reads DEGIRO's Account statement, in any language. The

@@ -24,7 +24,7 @@ export function EmptyState({
   footnote?: ReactNode
 }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-8 py-16 text-center">
+    <div className="flex flex-1 flex-col items-center justify-center px-sheet py-16 text-center">
       {illustration ??
         (Icon ? (
           <div className="flex size-10 items-center justify-center rounded-lg border bg-background shadow-xs">

@@ -62,7 +62,7 @@ export function HoldingDetailScreen() {
 
   return (
     <div className="flex flex-col pb-6">
-      <div className="px-8 pt-4">
+      <div className="px-sheet pt-4">
         <Link
           to="/holdings"
           className="-ml-1 inline-flex items-center gap-0.5 rounded-sm text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -75,7 +75,7 @@ export function HoldingDetailScreen() {
         <LoadError
           what="this Holding"
           error={loadError}
-          className="px-8 pt-4"
+          className="px-sheet pt-4"
         />
       ) : detail === undefined ? (
         <DetailSkeleton />
@@ -97,7 +97,7 @@ function DetailView({
   const valuation = holding.valuation
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-4 px-8 pt-3 pb-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 px-sheet pt-3 pb-6">
         <div className="flex flex-col gap-1">
           <h2 className="text-[22px] leading-tight font-semibold tracking-tight">
             {holding.instrument.name}
@@ -126,7 +126,7 @@ function DetailView({
         />
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-8 gap-y-6 border-t px-8 py-6 md:grid-cols-3 xl:grid-cols-6">
+      <dl className="grid grid-cols-2 gap-x-8 gap-y-6 border-t px-sheet py-section md:grid-cols-3 xl:grid-cols-6">
         <Stat label="Quantity" value={holding.quantity} />
         <Stat
           label="Average Cost"
@@ -268,7 +268,7 @@ function Section({
 }) {
   return (
     <section className="flex flex-col gap-3 border-t py-6">
-      <header className="flex flex-col gap-0.5 px-8">
+      <header className="flex flex-col gap-0.5 px-sheet">
         <h2 className="text-sm font-medium">{title}</h2>
         {description ? (
           <p className="text-[13px] text-muted-foreground">{description}</p>
@@ -283,11 +283,11 @@ function Section({
 function DetailSkeleton() {
   return (
     <div aria-hidden>
-      <div className="flex flex-col gap-2 px-8 pt-3 pb-6">
+      <div className="flex flex-col gap-2 px-sheet pt-3 pb-6">
         <Skeleton className="h-6 w-64" />
         <Skeleton className="h-3.5 w-32" />
       </div>
-      <div className="grid grid-cols-2 gap-x-8 gap-y-6 border-t px-8 py-6 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-x-8 gap-y-6 border-t px-sheet py-section md:grid-cols-3 xl:grid-cols-6">
         {Array.from({ length: 6 }, (_, i) => (
           <div key={i} className="flex flex-col gap-2">
             <Skeleton className="h-3 w-20" />
@@ -295,7 +295,7 @@ function DetailSkeleton() {
           </div>
         ))}
       </div>
-      <div className="flex flex-col gap-3 border-t px-8 py-6">
+      <div className="flex flex-col gap-3 border-t px-sheet py-section">
         <Skeleton className="h-3.5 w-28" />
         <Skeleton className="h-8 w-72" />
       </div>
@@ -346,7 +346,7 @@ function ListingCard({
       }
     >
       {listings.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-3 px-8">
+        <div className="flex flex-wrap items-center gap-3 px-sheet">
           <Select
             items={items}
             value={override ? String(override.id) : AUTOMATIC}

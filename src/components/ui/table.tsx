@@ -25,7 +25,7 @@ function Table({
         data-slot="table"
         className={cn(
           "w-full caption-bottom text-[13px]",
-          flush && "[&_tr>*:first-child]:pl-8 [&_tr>*:last-child]:pr-8",
+          flush && "[&_tr>*:first-child]:pl-sheet [&_tr>*:last-child]:pr-sheet",
           className
         )}
         {...props}

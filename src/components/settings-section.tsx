@@ -15,7 +15,7 @@ export function SettingsSection({
   children: ReactNode
 }) {
   return (
-    <section className="grid gap-x-12 gap-y-4 border-t px-8 py-7 first:border-t-0 lg:grid-cols-[240px_minmax(0,1fr)]">
+    <section className="grid gap-x-12 gap-y-4 border-t px-sheet py-section-lg first:border-t-0 lg:grid-cols-[240px_minmax(0,1fr)]">
       <header>
         <h2 className="text-sm font-medium">{title}</h2>
         {description ? (

@@ -24,7 +24,7 @@ export function DashboardScreen() {
           <div
             key={widget.id}
             className={cn(
-              "min-w-0 px-8 py-6",
+              "min-w-0 px-sheet py-section",
               i === 0 ? "pt-8 pb-7" : "border-t",
               placementClass[widget.placement ?? "full"]
             )}

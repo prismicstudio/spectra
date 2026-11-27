@@ -116,7 +116,7 @@ function HoldingsView() {
 
   return (
     <div className="flex flex-col pt-5 pb-6">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-8 pb-4">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-sheet pb-4">
         <ScopeSelect accounts={accounts} value={scope} onChange={setScope} />
         <SegmentedControl
           items={CURRENCY_VIEWS}
@@ -147,7 +147,11 @@ function HoldingsView() {
         </div>
       </div>
       {loadError ? (
-        <LoadError what="Holdings" error={loadError} className="px-8 py-4" />
+        <LoadError
+          what="Holdings"
+          error={loadError}
+          className="px-sheet py-4"
+        />
       ) : (
         <Table flush>
           <TableHeader>

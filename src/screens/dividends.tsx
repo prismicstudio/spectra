@@ -57,7 +57,11 @@ function Dividends() {
 
   if (loadError) {
     return (
-      <LoadError what="Dividends" error={loadError} className="px-8 py-6" />
+      <LoadError
+        what="Dividends"
+        error={loadError}
+        className="px-sheet py-section"
+      />
     )
   }
   if (summary === undefined) return <DividendsSkeleton />
@@ -106,7 +110,7 @@ function Dividends() {
 function DividendsSkeleton() {
   return (
     <div aria-busy className="flex flex-col">
-      <div className="grid gap-6 border-b px-8 py-6 md:grid-cols-3">
+      <div className="grid gap-6 border-b px-sheet py-section md:grid-cols-3">
         {[0, 1, 2].map((i) => (
           <div key={i} className="flex flex-col gap-2">
             <Skeleton className="h-4 w-28" />
@@ -114,7 +118,7 @@ function DividendsSkeleton() {
           </div>
         ))}
       </div>
-      <div className="border-b px-8 py-6">
+      <div className="border-b px-sheet py-section">
         <Skeleton className="h-72 w-full" />
       </div>
     </div>
@@ -137,7 +141,7 @@ function Totals({
   baseCurrency: string
 }) {
   return (
-    <div className="flex min-w-0 flex-col px-8 py-6">
+    <div className="flex min-w-0 flex-col px-sheet py-section">
       <h2 className="text-[13px] text-muted-foreground">
         {title} · net in {baseCurrency}
       </h2>
@@ -212,7 +216,7 @@ function DividendChart({ summary }: { summary: DividendSummary }) {
   )
 
   return (
-    <section className="border-b px-8 py-6">
+    <section className="border-b px-sheet py-section">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div>
           <h2 className="text-sm font-medium">Dividends per {granularity}</h2>
@@ -335,7 +339,7 @@ function periodRange(first: string, last: string, granularity: Granularity) {
 function InstrumentTable({ summary }: { summary: DividendSummary }) {
   return (
     <section aria-labelledby="by-instrument" className="pt-6 pb-2">
-      <h2 id="by-instrument" className="mb-2 px-8 text-sm font-medium">
+      <h2 id="by-instrument" className="mb-2 px-sheet text-sm font-medium">
         By Instrument
       </h2>
       <Table flush>

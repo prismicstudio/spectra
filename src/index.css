@@ -5,6 +5,18 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Sheet layout: the content sheet's side gutter (`px-sheet`; flush tables
+ * line their outer columns up with it) and the vertical padding of its
+ * hairline-divided sections (`py-section`; `py-section-lg` for the roomier
+ * form sections of Import and Settings).
+ */
+@theme {
+    --spacing-sheet: calc(var(--spacing) * 8);
+    --spacing-section: calc(var(--spacing) * 6);
+    --spacing-section-lg: calc(var(--spacing) * 7);
+}
+
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
