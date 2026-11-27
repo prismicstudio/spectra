@@ -143,6 +143,11 @@ pub struct PriceSeries {
 /// Supplies daily closing prices for a Listing.
 pub trait PriceProvider: Send + Sync {
     fn source(&self) -> &'static str;
+    /// Whether closes before a stock split come divided by its ratio (as of
+    /// when they were fetched), as Yahoo's do. Raw closes by default.
+    fn split_adjusted(&self) -> bool {
+        false
+    }
     /// Closes for the trading days in `from..=to` (exchange-local dates).
     fn daily_closes(
         &self,

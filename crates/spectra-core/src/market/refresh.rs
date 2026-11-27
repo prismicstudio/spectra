@@ -244,9 +244,14 @@ impl Spectra {
                 .optional()?;
             let Some(id) = id else { continue };
             match price.result {
-                Ok((series, source)) => {
-                    report.prices_added +=
-                        store_prices(&tx, id, &series, source, &price.fetched_at)?;
+                Ok(((series, split_adjusted), source)) => {
+                    report.prices_added += store_prices(
+                        &tx,
+                        id,
+                        &series,
+                        (source, split_adjusted),
+                        &price.fetched_at,
+                    )?;
                 }
                 Err(message) => {
                     tx.execute(
@@ -300,26 +305,29 @@ fn store_resolution(tx: &SqlTransaction<'_>, r: &Resolution) -> Result<()> {
 
 /// Appends closes (existing dates are kept) and records the Listing's
 /// currency as the provider reports it. Returns the number of closes added.
+/// `source` names the provider and whether its closes are split-adjusted.
 fn store_prices(
     tx: &SqlTransaction<'_>,
     listing: i64,
     series: &PriceSeries,
-    source: &str,
+    (source, split_adjusted): (&str, bool),
     fetched_at: &str,
 ) -> Result<usize> {
     let currency = series.currency.to_string();
     let mut added = 0;
     for close in &series.closes {
         added += tx.execute(
-            "INSERT OR IGNORE INTO prices (listing_id, date, close, currency, source, fetched_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT OR IGNORE INTO prices
+                (listing_id, date, close, currency, source, fetched_at, split_adjusted)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 listing,
                 close.date.to_string(),
                 close.close.to_string(),
                 currency,
                 source,
-                fetched_at
+                fetched_at,
+                split_adjusted
             ],
         )?;
     }
@@ -387,7 +395,8 @@ struct PriceFetch {
     isin: String,
     listing: ListingRef,
     fetched_at: String,
-    result: std::result::Result<(PriceSeries, &'static str), String>,
+    /// The closes, whether they are split-adjusted, and their source.
+    result: std::result::Result<((PriceSeries, bool), &'static str), String>,
 }
 
 pub(crate) struct Fetched {
@@ -490,7 +499,10 @@ impl Plan {
             };
             let result = providers
                 .prices
-                .first(|p| p.daily_closes(&reference, from, self.today))
+                .first(|p| {
+                    p.daily_closes(&reference, from, self.today)
+                        .map(|series| (series, p.split_adjusted()))
+                })
                 .map_err(|errors| {
                     let (source, message) = describe(&errors);
                     fetched.failures.push(RefreshFailure {

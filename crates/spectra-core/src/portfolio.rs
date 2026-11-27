@@ -232,15 +232,30 @@ impl Spectra {
             });
         };
 
-        let timeline = self.quantity_timeline(query.account, &to_base)?;
+        let (timeline, splits) = self.quantity_timeline(query.account, &to_base)?;
         let closes = self.close_history()?;
         let successor = self.successor_isins(query.account)?;
+        // The close per unit held on `day`: a split-adjusted close from
+        // before a split is multiplied back by the ratio of each split
+        // between its date and when it was fetched.
         let close_on = |isin: &String, day: NaiveDate| {
-            [Some(isin), successor.get(isin)]
+            let isins = [Some(isin), successor.get(isin)];
+            let (date, close) = isins
                 .into_iter()
                 .flatten()
-                .find_map(|isin| closes.get(isin)?.range(..=day).next_back())
-                .map(|(_, close)| *close)
+                .find_map(|isin| closes.get(isin)?.range(..=day).next_back())?;
+            let mut amount = close.money.amount;
+            if let Some(adjusted_on) = close.split_adjusted_on {
+                for split in &splits {
+                    if isins.contains(&Some(&split.isin))
+                        && *date < split.date
+                        && split.date <= adjusted_on
+                    {
+                        amount *= split.ratio;
+                    }
+                }
+            }
+            Some(Money::new(amount, close.money.currency))
         };
 
         let mut flows = transactions.iter().peekable();
@@ -288,9 +303,10 @@ impl Spectra {
     }
 
     /// Every stored close of each Instrument's chosen Listing, by ISIN.
-    fn close_history(&self) -> Result<HashMap<String, BTreeMap<NaiveDate, Money>>> {
+    fn close_history(&self) -> Result<HashMap<String, BTreeMap<NaiveDate, StoredClose>>> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT i.isin, p.date, p.close, p.currency
+            "SELECT i.isin, p.date, p.close, p.currency,
+                    CASE WHEN p.split_adjusted THEN substr(p.fetched_at, 1, 10) END
              FROM instruments i
              JOIN prices p ON p.listing_id = COALESCE(i.override_listing_id, i.listing_id)",
         )?;
@@ -300,11 +316,12 @@ impl Spectra {
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
             ))
         })?;
-        let mut closes: HashMap<String, BTreeMap<NaiveDate, Money>> = HashMap::new();
+        let mut closes: HashMap<String, BTreeMap<NaiveDate, StoredClose>> = HashMap::new();
         for row in rows {
-            let (isin, date, close, currency) = row?;
+            let (isin, date, close, currency, adjusted_on) = row?;
             let (Ok(date), Ok(close), Ok(currency)) = (
                 date.parse::<NaiveDate>(),
                 close.parse::<Decimal>(),
@@ -312,10 +329,13 @@ impl Spectra {
             ) else {
                 continue;
             };
-            closes
-                .entry(isin)
-                .or_default()
-                .insert(date, Money::new(close, currency));
+            closes.entry(isin).or_default().insert(
+                date,
+                StoredClose {
+                    money: Money::new(close, currency),
+                    split_adjusted_on: adjusted_on.and_then(|d| d.parse().ok()),
+                },
+            );
         }
         Ok(closes)
     }
@@ -337,6 +357,13 @@ impl Spectra {
             })
             .collect())
     }
+}
+
+/// A cached close and, when its provider split-adjusts, the (UTC) date it
+/// was fetched: it reflects the splits up to then.
+struct StoredClose {
+    money: Money,
+    split_adjusted_on: Option<NaiveDate>,
 }
 
 /// The signed cash a Transaction moved, per currency. Internal plumbing

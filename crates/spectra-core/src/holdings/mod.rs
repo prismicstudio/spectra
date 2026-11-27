@@ -97,7 +97,7 @@ impl Spectra {
             currency: self.base_currency()?,
             rates: &rates,
         };
-        let mut books = replay(
+        let (mut books, _) = replay(
             CostBasisMethod::default(),
             &to_base,
             transactions,
@@ -133,15 +133,28 @@ impl Spectra {
 /// Units held per ISIN after a day that changed them.
 pub(crate) type Quantities = BTreeMap<String, Decimal>;
 
+/// Quantities after each day that changed them, oldest first.
+pub(crate) type Timeline = Vec<(chrono::NaiveDate, Quantities)>;
+
+/// A Corporate Action that changed the number of units: `ratio` units of
+/// `isin` (the Instrument after it) for each unit held before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Split {
+    pub date: chrono::NaiveDate,
+    pub isin: String,
+    pub ratio: Decimal,
+}
+
 impl Spectra {
     /// The quantity held of each Instrument (one Account's, or summed over
     /// the Portfolio) after every day a Trade or Corporate Action changed
-    /// it, oldest first. Instruments not held are left out.
+    /// it, oldest first, and the splits among those Corporate Actions.
+    /// Instruments not held are left out.
     pub(crate) fn quantity_timeline(
         &self,
         account: Option<AccountId>,
         to_base: &ToBase<'_>,
-    ) -> Result<Vec<(chrono::NaiveDate, Quantities)>> {
+    ) -> Result<(Timeline, Vec<Split>)> {
         let transactions = self.list_transactions(&TransactionQuery {
             account,
             types: vec![
@@ -151,8 +164,8 @@ impl Spectra {
             ],
             ..TransactionQuery::default()
         })?;
-        let mut timeline: Vec<(chrono::NaiveDate, Quantities)> = Vec::new();
-        replay(
+        let mut timeline = Timeline::new();
+        let (_, mut splits) = replay(
             CostBasisMethod::default(),
             to_base,
             transactions,
@@ -169,7 +182,9 @@ impl Spectra {
                 }
             },
         );
-        Ok(timeline)
+        // Every Account holding the Instrument books the same split.
+        splits.dedup();
+        Ok((timeline, splits))
     }
 }
 
@@ -255,13 +270,13 @@ enum Event {
 
 /// Books every Trade and Corporate Action in execution order, keyed by
 /// (Account, ISIN). `observe` sees the books after each event, with the
-/// day it happened.
+/// day it happened. Also returns the splits booked, in order.
 fn replay(
     method: CostBasisMethod,
     to_base: &ToBase<'_>,
     transactions: Vec<Transaction>,
     observe: &mut dyn FnMut(chrono::NaiveDate, &BTreeMap<Key, Book>),
-) -> BTreeMap<Key, Book> {
+) -> (BTreeMap<Key, Book>, Vec<Split>) {
     let mut events: Vec<(Transaction, Event)> = transactions
         .into_iter()
         .filter_map(|t| {
@@ -284,6 +299,7 @@ fn replay(
     });
 
     let mut books: BTreeMap<Key, Book> = BTreeMap::new();
+    let mut splits = Vec::new();
     for (transaction, event) in events {
         let day = match event {
             Event::Trade(trade) => {
@@ -293,13 +309,18 @@ fn replay(
             }
             Event::CorporateAction(action) => {
                 let day = action.effective_at.date();
-                book_corporate_action(method, &mut books, transaction.account_id, action);
+                splits.extend(book_corporate_action(
+                    method,
+                    &mut books,
+                    transaction.account_id,
+                    action,
+                ));
                 day
             }
         };
         observe(day, &books);
     }
-    books
+    (books, splits)
 }
 
 fn book_trade(
@@ -338,13 +359,14 @@ fn book_trade(
 
 /// Replaces the `from` units by the `to` units at unchanged total cost,
 /// moving the Holding to the `to` Instrument when the ISIN changed. A
-/// Corporate Action on nothing held changes nothing.
+/// Corporate Action on nothing held changes nothing. Returns the split it
+/// was, if it changed the number of units.
 fn book_corporate_action(
     method: CostBasisMethod,
     books: &mut BTreeMap<Key, Book>,
     account: AccountId,
     mut action: CorporateAction,
-) {
+) -> Option<Split> {
     let held = |isin: &str, books: &BTreeMap<Key, Book>| {
         books
             .get(&(Some(account.0), isin.to_owned()))
@@ -356,10 +378,13 @@ fn book_corporate_action(
     {
         std::mem::swap(&mut action.from, &mut action.to);
     }
-    let Some(mut book) = books.remove(&(Some(account.0), action.from.instrument.isin.clone()))
-    else {
-        return;
-    };
+    let mut book = books.remove(&(Some(account.0), action.from.instrument.isin.clone()))?;
+    let split = (action.from.quantity != action.to.quantity && !action.from.quantity.is_zero())
+        .then(|| Split {
+            date: action.effective_at.date(),
+            isin: action.to.instrument.isin.clone(),
+            ratio: action.to.quantity / action.from.quantity,
+        });
     let quantity = book.quantity - action.from.quantity + action.to.quantity;
     let requantify = |ledger: Option<Ledger>| {
         ledger.map(|mut ledger| {
@@ -387,6 +412,7 @@ fn book_corporate_action(
             books.insert(key, book);
         }
     }
+    split
 }
 
 /// Two Holdings of the same Instrument as one.

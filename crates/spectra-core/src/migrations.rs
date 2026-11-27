@@ -56,6 +56,11 @@ pub const CORE: &[Migration] = &[
         name: "fx_rates",
         sql: include_str!("../migrations/0007_fx_rates.sql"),
     },
+    Migration {
+        version: 8,
+        name: "split_adjusted_prices",
+        sql: include_str!("../migrations/0008_split_adjusted_prices.sql"),
+    },
 ];
 
 /// Applies every migration of `namespace` that has not been applied yet.

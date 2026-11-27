@@ -435,3 +435,61 @@ fn dividend_tax_booked_apart_from_any_dividend_reduces_total_return() {
     assert_eq!(s.total_return.net_dividends, Some(eur("3.95")));
     assert_eq!(s.total_return.total, Some(eur("3.95")));
 }
+
+#[test]
+fn split_adjusted_closes_before_a_split_are_scaled_back_to_the_quantity_then_held() {
+    let resolver =
+        Arc::new(FakeResolver::new("FakeFIGI").with(ACME, vec![listing("NA", "ACME", "EUR")]));
+    // Like Yahoo: closes before a split come divided by its ratio.
+    let prices = Arc::new(FakePrices::new("FakeQuotes").split_adjusted());
+    let spectra = Spectra::open_in_memory().unwrap().with_providers(
+        Providers::none()
+            .with_resolver(resolver)
+            .with_prices(prices.clone()),
+    );
+    let account = spectra.create_account("DEGIRO").unwrap().id;
+    import(
+        &spectra,
+        account,
+        &[
+            cash("02-11-2026", "iDEAL Deposit", "1000,00"),
+            order(
+                "03-11-2026",
+                1,
+                &acme(),
+                "Koop 10 @ 45,5 EUR",
+                "EUR",
+                "-455,00",
+            ),
+            vec![
+                format!(
+                    "10-11-2026,07:30,10-11-2026,{},\"SPLIT AANPASSING: 20 ACME HOLDING NV @ 22,75 EUR ({ACME})\",,EUR,\"-455,00\",EUR,\"0,00\",",
+                    acme()
+                ),
+                format!(
+                    "10-11-2026,07:30,10-11-2026,{},\"SPLIT AANPASSING: 10 ACME HOLDING NV @ 45,5 EUR ({ACME})\",,EUR,\"455,00\",EUR,\"0,00\",",
+                    acme()
+                ),
+            ],
+        ],
+    );
+    for (day, close) in [("04", "23.5"), ("10", "24"), ("11", "25")] {
+        prices.close("NA", "ACME", "EUR", date(&format!("2026-11-{day}")), close);
+    }
+    refresh(&spectra, "2026-11-11");
+
+    let history = spectra.value_history(&query("2026-11-11")).unwrap();
+    let value_on = |d: &str| {
+        history
+            .points
+            .iter()
+            .find(|p| p.date == date(&format!("2026-11-{d}")))
+            .unwrap()
+            .value
+    };
+    // 10 held × (23.50 × 2) + 544 cash, not 10 × 23.50.
+    assert_eq!(value_on("04"), Some(eur("1014")));
+    // After the split: 20 × 24 and 20 × 25.
+    assert_eq!(value_on("10"), Some(eur("1024")));
+    assert_eq!(value_on("11"), Some(eur("1044")));
+}
