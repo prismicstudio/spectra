@@ -140,8 +140,8 @@ To run the checks and tests, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup,
 test commands and conventions. Outside contributions require signing the
-[Contributor License Agreement](CLA.md); a bot asks you on your first pull
-request.
+[Contributor License Agreement](CLA.md); the maintainer asks you to accept it
+on your first pull request.
 
 ## License
 
