@@ -9,7 +9,7 @@ import {
   type HoldingDetail,
 } from "@/api/holding-detail"
 import { setListingOverride, type Listing } from "@/api/market"
-import { formatMoney, type Money } from "@/api/money"
+import { formatMoney, formatPercent, signTone, type Money } from "@/api/money"
 import { transactionTypeLabels } from "@/api/transactions"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -160,10 +160,10 @@ function DetailView({
           value={money(
             (valuation?.base ?? valuation)?.unrealizedPl ?? undefined
           )}
-          tone={tone((valuation?.base ?? valuation)?.unrealizedPl ?? undefined)}
+          tone={signTone((valuation?.base ?? valuation)?.unrealizedPl?.amount)}
           sub={
             [
-              percent((valuation?.base ?? valuation)?.unrealizedPlPct),
+              formatPercent((valuation?.base ?? valuation)?.unrealizedPlPct),
               valuation?.base
                 ? secondary(
                     valuation.unrealizedPl ?? undefined,
@@ -178,12 +178,12 @@ function DetailView({
         <Stat
           label="Realized P/L"
           value={money(holding.base?.realizedPl)}
-          tone={tone(holding.base?.realizedPl)}
+          tone={signTone(holding.base?.realizedPl.amount)}
           sub={secondary(holding.trading?.realizedPl, holding.base?.realizedPl)}
         />
         <Stat
           label="Yield on Cost"
-          value={percent(detail.yieldOnCost?.percent) ?? "—"}
+          value={formatPercent(detail.yieldOnCost?.percent) ?? "—"}
           sub={
             detail.yieldOnCost
               ? `${formatMoney(detail.yieldOnCost.trailingGross)} gross, last 12 months`
@@ -486,16 +486,4 @@ function secondary(trading?: Money, base?: Money) {
   return trading && base && trading.currency !== base.currency
     ? formatMoney(trading)
     : undefined
-}
-
-function tone(value?: Money) {
-  if (!value) return ""
-  if (value.amount.startsWith("-")) return "text-destructive"
-  return Number(value.amount) > 0
-    ? "text-emerald-600 dark:text-emerald-400"
-    : ""
-}
-
-function percent(value?: string | null) {
-  return value == null ? undefined : `${value}%`
 }

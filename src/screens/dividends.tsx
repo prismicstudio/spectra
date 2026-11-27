@@ -8,7 +8,7 @@ import {
   type DividendPeriod,
   type DividendSummary,
 } from "@/api/dividends"
-import { formatMoney, type Money } from "@/api/money"
+import { formatMoney, formatPercent, type Money } from "@/api/money"
 import { RequiresImports } from "@/components/requires-imports"
 import {
   Card,
@@ -345,7 +345,7 @@ function InstrumentTable({ summary }: { summary: DividendSummary }) {
                     : undefined
                 }
               >
-                {row.yieldOnCost ? `${row.yieldOnCost.percent}%` : "—"}
+                {formatPercent(row.yieldOnCost?.percent) ?? "—"}
               </TableCell>
             </TableRow>
           ))}

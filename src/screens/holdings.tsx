@@ -5,7 +5,7 @@ import { RefreshCwIcon, TriangleAlertIcon } from "lucide-react"
 import type { Account } from "@/api/accounts"
 import { listHoldings, type Holding } from "@/api/holdings"
 import type { Valuation } from "@/api/market"
-import { formatMoney, type Money } from "@/api/money"
+import { formatMoney, formatPercent, signTone, type Money } from "@/api/money"
 import { RequiresImports } from "@/components/requires-imports"
 import { SortableHead, useSorted } from "@/components/sortable-head"
 import { Badge } from "@/components/ui/badge"
@@ -303,11 +303,11 @@ function HoldingRow({
       <MoneyCell value={marketValue} />
       <MoneyCell
         value={unrealizedPl}
-        secondaryText={percent(unrealizedPlPct)}
+        secondaryText={formatPercent(unrealizedPlPct)}
         signed
       />
       <TableCell className="text-right tabular-nums">
-        {percent(holding.valuation?.weight) ?? "—"}
+        {formatPercent(holding.valuation?.weight) ?? "—"}
       </TableCell>
       <MoneyCell value={cost?.realizedPl} signed />
     </TableRow>
@@ -325,14 +325,7 @@ function MoneyCell({
   secondaryText?: string
   signed?: boolean
 }) {
-  const tone =
-    signed && value
-      ? value.amount.startsWith("-")
-        ? "text-destructive"
-        : Number(value.amount) > 0
-          ? "text-emerald-600 dark:text-emerald-400"
-          : ""
-      : ""
+  const tone = signed ? signTone(value?.amount) : ""
   return (
     <TableCell className="text-right tabular-nums">
       <div className="flex flex-col">
@@ -397,10 +390,6 @@ function amount(money?: Money) {
 
 function numeric(value?: string | null) {
   return value == null ? undefined : Number(value)
-}
-
-function percent(value?: string | null) {
-  return value == null ? undefined : `${value}%`
 }
 
 const updatedFormat = new Intl.DateTimeFormat(undefined, {

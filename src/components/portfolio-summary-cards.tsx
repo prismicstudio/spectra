@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { TriangleAlertIcon } from "lucide-react"
 
-import { formatMoney, type Money } from "@/api/money"
+import { formatMoney, formatPercent, signTone, type Money } from "@/api/money"
 import { portfolioSummary, type PortfolioSummary } from "@/api/portfolio"
 import {
   Card,
@@ -11,7 +11,6 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { useMarketBound } from "@/hooks/use-market-bound"
-import { cn } from "@/lib/utils"
 
 const loadSummary = () => portfolioSummary()
 
@@ -52,26 +51,12 @@ function amount(money: Money | null) {
 
 function signed(money: Money | null) {
   if (!money) return <Unknown />
-  const n = Number(money.amount)
   return (
-    <span
-      className={cn(
-        n > 0 && "text-emerald-600 dark:text-emerald-400",
-        n < 0 && "text-red-600 dark:text-red-400"
-      )}
-    >
-      {n > 0 ? "+" : ""}
+    <span className={signTone(money.amount)}>
+      {Number(money.amount) > 0 ? "+" : ""}
       {formatMoney(money)}
     </span>
   )
-}
-
-function percent(pct: string) {
-  const n = Number(pct)
-  return `${n > 0 ? "+" : ""}${n.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}%`
 }
 
 function SummaryCard({
@@ -136,7 +121,7 @@ function TotalReturnCard({ summary }: { summary: PortfolioSummary }) {
           {signed(r.total)}
           {r.totalPct !== null && (
             <span className="ml-2 text-base font-medium text-muted-foreground">
-              {percent(r.totalPct)}
+              {formatPercent(r.totalPct, { signed: true })}
             </span>
           )}
         </>

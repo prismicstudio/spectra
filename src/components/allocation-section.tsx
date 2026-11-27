@@ -8,7 +8,7 @@ import {
   type AllocationDimension,
   type AllocationSlice,
 } from "@/api/allocation"
-import { formatMoney } from "@/api/money"
+import { formatMoney, formatPercent } from "@/api/money"
 import {
   Card,
   CardAction,
@@ -69,13 +69,6 @@ function sliceLabel(dimension: AllocationDimension, slice: AllocationSlice) {
 
 function colorOf(index: number, slice: AllocationSlice) {
   return slice.key === null ? REST : (PALETTE[index] ?? REST)
-}
-
-function formatPercent(percent: string) {
-  return `${Number(percent).toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}%`
 }
 
 /**
