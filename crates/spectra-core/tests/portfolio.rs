@@ -413,3 +413,25 @@ fn before_an_isin_change_the_holding_is_valued_at_its_new_instruments_closes() {
     // Cash −456 EUR plus 10 units.
     assert_eq!(values, [Some(eur("4")), Some(eur("4")), Some(eur("24"))]);
 }
+
+#[test]
+fn dividend_tax_booked_apart_from_any_dividend_reduces_total_return() {
+    let w = world();
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            dividend("15-04-2026", &acme(), "5,00", Some("-0,75")),
+            // Withheld later, without a Dividend to pair with.
+            vec![format!(
+                "20-05-2026,07:30,20-05-2026,{},Dividendbelasting,,EUR,\"-0,30\",EUR,\"0,00\",",
+                acme()
+            )],
+        ],
+    );
+
+    let s = summary(&w, "2026-11-27");
+    // 5.00 − 0.75 − 0.30.
+    assert_eq!(s.total_return.net_dividends, Some(eur("3.95")));
+    assert_eq!(s.total_return.total, Some(eur("3.95")));
+}

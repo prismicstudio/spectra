@@ -47,7 +47,8 @@ pub struct TotalReturn {
     pub unrealized_pl: Option<Money>,
     /// Of every Holding, open or closed.
     pub realized_pl: Option<Money>,
-    /// All-time Net Dividends, each at the rate of its date.
+    /// All-time Net Dividends, each at the rate of its date, less any
+    /// Dividend Tax booked apart from a Dividend.
     pub net_dividends: Option<Money>,
     pub interest: Option<Money>,
     /// Standalone Fees as a positive cost (Trade fees are part of cost).
@@ -164,7 +165,10 @@ impl Spectra {
         let net_invested = flows(&[TransactionType::Deposit, TransactionType::Withdrawal]);
         let interest = flows(&[TransactionType::Interest]);
         let fees = flows(&[TransactionType::Fee]).map(|f| Money::new(-f.amount, base));
-        let net_dividends = dividends.all_time_base.map(|d| d.net);
+        // Dividend Tax the broker booked apart from any Dividend (e.g. a
+        // later correction) still reduces what the Dividends brought in.
+        let unpaired_tax = flows(&[TransactionType::DividendTax]);
+        let net_dividends = total(base, [dividends.all_time_base.map(|d| d.net), unpaired_tax]);
 
         let total_return = total(
             base,
