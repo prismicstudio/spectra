@@ -87,6 +87,7 @@ impl Spectra {
         }
         staging.pragma_update(None, "foreign_keys", true)?;
         migrations::apply(&mut staging, CORE_NAMESPACE, CORE)?;
+        crate::extension::migrate(&mut staging, &self.extensions)?;
 
         // One step copies every page in a single write transaction.
         match Backup::new(&staging, &mut self.conn)?.step(-1)? {

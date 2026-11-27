@@ -12,6 +12,7 @@ mod corporate_actions;
 mod data;
 mod dividends;
 mod error;
+pub mod extension;
 mod holding_detail;
 mod holdings;
 mod import;
@@ -38,6 +39,7 @@ pub use dividends::{
     InstrumentDividends,
 };
 pub use error::{Error, Result};
+pub use extension::Extension;
 pub use holding_detail::{HoldingDetail, HoldingDetailQuery, HoldingDividend, YieldOnCost};
 pub use holdings::{CostBasis, Holding, HoldingQuery};
 pub use import::{
@@ -48,6 +50,7 @@ pub use money::{Currency, Money};
 pub use portfolio::{
     CashBalance, PortfolioQuery, PortfolioSummary, TotalReturn, ValueHistory, ValuePoint,
 };
+pub use rusqlite;
 pub use rust_decimal::Decimal;
 pub use settings::Settings;
 pub use trades::{Trade, TradeSide};
@@ -60,25 +63,41 @@ pub use transactions::{
 pub struct Spectra {
     conn: Connection,
     providers: std::sync::Arc<market::Providers>,
+    extensions: Vec<Box<dyn Extension>>,
 }
 
 impl Spectra {
     /// Opens (creating if needed) the database file at `path` and migrates it.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::from_connection(Connection::open(path)?)
+        Self::open_with(path, Vec::new())
     }
 
     /// Opens a fresh, private in-memory database. Used by tests.
     pub fn open_in_memory() -> Result<Self> {
-        Self::from_connection(Connection::open_in_memory()?)
+        Self::open_in_memory_with(Vec::new())
     }
 
-    fn from_connection(mut conn: Connection) -> Result<Self> {
+    /// [`Spectra::open`] with `extensions` registered: their migrations are
+    /// applied after the core's (ADR 0005).
+    pub fn open_with(path: impl AsRef<Path>, extensions: Vec<Box<dyn Extension>>) -> Result<Self> {
+        extension::validate(&extensions)?;
+        Self::from_connection(Connection::open(path)?, extensions)
+    }
+
+    /// [`Spectra::open_in_memory`] with `extensions` registered.
+    pub fn open_in_memory_with(extensions: Vec<Box<dyn Extension>>) -> Result<Self> {
+        extension::validate(&extensions)?;
+        Self::from_connection(Connection::open_in_memory()?, extensions)
+    }
+
+    fn from_connection(mut conn: Connection, extensions: Vec<Box<dyn Extension>>) -> Result<Self> {
         conn.pragma_update(None, "foreign_keys", true)?;
         migrations::apply(&mut conn, migrations::CORE_NAMESPACE, migrations::CORE)?;
+        extension::migrate(&mut conn, &extensions)?;
         Ok(Self {
             conn,
             providers: Default::default(),
+            extensions,
         })
     }
 }
