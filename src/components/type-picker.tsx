@@ -1,4 +1,7 @@
+import type { ReactNode } from "react"
+
 import { transactionTypeLabels, type TransactionType } from "@/api/transactions"
+import { TransactionTypeChip } from "@/components/transaction-type-chip"
 import {
   Select,
   SelectContent,
@@ -23,7 +26,7 @@ export function TypePicker({
   value: OverrideType | null
   onChange: (type: OverrideType) => void
   disabled?: boolean
-  placeholder?: string
+  placeholder?: ReactNode
 }) {
   return (
     <Select
@@ -42,12 +45,16 @@ export function TypePicker({
         className="min-w-40"
         aria-label="Transaction Type"
       >
-        <SelectValue placeholder={placeholder} />
+        <SelectValue>
+          {(type: OverrideType | null) =>
+            type ? <TransactionTypeChip type={type} /> : placeholder
+          }
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         {overrideTypes.map((type) => (
           <SelectItem key={type} value={type}>
-            {transactionTypeLabels[type]}
+            <TransactionTypeChip type={type} />
           </SelectItem>
         ))}
       </SelectContent>

@@ -22,15 +22,16 @@ export function formatMoney(money: Money) {
 }
 
 /**
- * Text colour for a signed figure (P/L, return): green above zero, red below,
+ * Text colour for a signed figure (P/L, return): the positive token above
+ * zero, the negative token below,
  * none at zero or when unknown. Takes the decimal string of an amount or
  * percentage.
  */
 export function signTone(value?: string | null) {
   if (value == null) return ""
   const n = Number(value)
-  if (n > 0) return "text-emerald-600 dark:text-emerald-400"
-  if (n < 0) return "text-destructive"
+  if (n > 0) return "text-positive"
+  if (n < 0) return "text-negative"
   return ""
 }
 

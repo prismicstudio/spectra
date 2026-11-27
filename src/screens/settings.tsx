@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { ask, open, save } from "@tauri-apps/plugin-dialog"
 import {
   ArchiveRestoreIcon,
@@ -17,16 +17,16 @@ import {
   restoreDatabase,
 } from "@/api/data"
 import type { ImportSummary } from "@/api/imports"
-import { GeneralCard, PrivacyCard } from "@/components/general-settings"
-import { MarketDataCard } from "@/components/market-data-settings"
-import { Button } from "@/components/ui/button"
+import { GeneralSettings, PrivacySettings } from "@/components/general-settings"
+import { MarketDataSettings } from "@/components/market-data-settings"
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+  ItemList,
+  SettingRow,
+  SettingRows,
+  SettingsSection,
+} from "@/components/settings-section"
+import { ErrorMessage } from "@/components/status-message"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAccounts } from "@/hooks/use-accounts"
 import { useImports } from "@/hooks/use-imports"
@@ -39,19 +39,19 @@ export function SettingsScreen() {
   const imports = useImports()
 
   return (
-    <div className="flex flex-col gap-6 p-4 lg:p-6">
-      <GeneralCard />
-      <AccountsCard
+    <div className="flex flex-col pb-4">
+      <GeneralSettings />
+      <AccountsSection
         {...accounts}
         remove={async (id) => {
           await accounts.remove(id)
           await imports.reload()
         }}
       />
-      <ImportsCard {...imports} accounts={accounts.accounts} />
-      <MarketDataCard />
-      <PrivacyCard />
-      <DataCard />
+      <ImportsSection {...imports} accounts={accounts.accounts} />
+      <MarketDataSettings />
+      <PrivacySettings />
+      <DataSection />
     </div>
   )
 }
@@ -66,7 +66,7 @@ function confirmDestructive(title: string, message: string, okLabel: string) {
   })
 }
 
-function AccountsCard({
+function AccountsSection({
   accounts,
   loadError,
   create,
@@ -74,38 +74,36 @@ function AccountsCard({
   remove,
 }: ReturnType<typeof useAccounts>) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Accounts</CardTitle>
-        <CardDescription>
-          One Account per broker account. Every Import lands in an Account, and
-          all Accounts together make up your Portfolio.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {loadError ? (
-          <ErrorText>Could not load Accounts: {loadError.message}</ErrorText>
-        ) : accounts === undefined ? null : accounts.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No Accounts yet.</p>
-        ) : (
-          <ul className="divide-y rounded-lg border">
-            {accounts.map((account) => (
-              <AccountRow
-                key={account.id}
-                account={account}
-                onRename={rename}
-                onDelete={remove}
-              />
-            ))}
-          </ul>
-        )}
+    <SettingsSection
+      title="Accounts"
+      description="One Account per broker account. Every Import lands in an Account, and all Accounts together make up your Portfolio."
+    >
+      {loadError ? (
+        <ErrorMessage detail={loadError.message}>
+          Could not load Accounts.
+        </ErrorMessage>
+      ) : accounts === undefined ? null : accounts.length === 0 ? (
+        <p className="text-[13px] text-muted-foreground">No Accounts yet.</p>
+      ) : (
+        <ItemList>
+          {accounts.map((account) => (
+            <AccountRow
+              key={account.id}
+              account={account}
+              onRename={rename}
+              onDelete={remove}
+            />
+          ))}
+        </ItemList>
+      )}
+      <div className="max-w-md">
         <NameForm
           submitLabel="Create Account"
           placeholder="Account name, e.g. DEGIRO"
           onSubmit={create}
         />
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsSection>
   )
 }
 
@@ -136,7 +134,7 @@ function AccountRow({
   }
 
   return (
-    <li className="flex min-h-12 items-center gap-2 px-3 py-2">
+    <li className="flex min-h-11 items-center gap-2 py-1.5">
       {editing ? (
         <NameForm
           initialName={account.name}
@@ -149,8 +147,10 @@ function AccountRow({
         />
       ) : (
         <>
-          <span className="flex-1 text-sm">{account.name}</span>
-          {error ? <ErrorText>{error}</ErrorText> : null}
+          <span className="flex-1 truncate text-[13px] font-medium">
+            {account.name}
+          </span>
+          {error ? <ErrorMessage>{error}</ErrorMessage> : null}
           <Button
             variant="ghost"
             size="icon-sm"
@@ -173,7 +173,7 @@ function AccountRow({
   )
 }
 
-function ImportsCard({
+function ImportsSection({
   imports,
   loadError,
   remove,
@@ -199,52 +199,47 @@ function ImportsCard({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Imports</CardTitle>
-        <CardDescription>
-          Every export file you imported. Deleting one removes its rows and
-          rebuilds its Account from the rows that remain.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {loadError ? (
-          <ErrorText>Could not load Imports: {loadError.message}</ErrorText>
-        ) : imports === undefined ? null : imports.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No Imports yet.</p>
-        ) : (
-          <ul className="divide-y rounded-lg border">
-            {imports.map((item) => (
-              <li
-                key={item.id}
-                className="flex min-h-12 items-center gap-2 px-3 py-2"
+    <SettingsSection
+      title="Imports"
+      description="Every export file you imported. Deleting one removes its rows and rebuilds its Account from the rows that remain."
+    >
+      {loadError ? (
+        <ErrorMessage detail={loadError.message}>
+          Could not load Imports.
+        </ErrorMessage>
+      ) : imports === undefined ? null : imports.length === 0 ? (
+        <p className="text-[13px] text-muted-foreground">No Imports yet.</p>
+      ) : (
+        <ItemList>
+          {imports.map((item) => (
+            <li key={item.id} className="flex min-h-11 items-center gap-2 py-2">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate text-[13px] font-medium">
+                  {item.fileName}
+                </span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {accountName(item.accountId)} · {item.broker} ·{" "}
+                  {item.importedAt} UTC · {item.newRows} new rows
+                </span>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Delete Import ${item.fileName}`}
+                onClick={() => handleDelete(item)}
               >
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm">{item.fileName}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {accountName(item.accountId)} · {item.broker} ·{" "}
-                    {item.importedAt} UTC · {item.newRows} new rows
-                  </span>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Delete Import ${item.fileName}`}
-                  onClick={() => handleDelete(item)}
-                >
-                  <Trash2Icon />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {error ? <ErrorText>{error}</ErrorText> : null}
-      </CardContent>
-    </Card>
+                <Trash2Icon />
+              </Button>
+            </li>
+          ))}
+        </ItemList>
+      )}
+      {error ? <ErrorMessage>{error}</ErrorMessage> : null}
+    </SettingsSection>
   )
 }
 
-function DataCard() {
+function DataSection() {
   const [path, setPath] = useState<string | null>()
   const [pathError, setPathError] = useState<string>()
   const [status, setStatus] = useState<string>()
@@ -323,26 +318,26 @@ function DataCard() {
     })
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Data</CardTitle>
-        <CardDescription>
-          All your data lives in one file on this computer. Back it up, restore
-          it, or start over.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Database file</span>
+    <SettingsSection
+      title="Data"
+      description="All your data lives in one file on this computer. Back it up, restore it, or start over."
+    >
+      <SettingRows>
+        <SettingRow label="Database file" className="items-start">
           {pathError ? (
-            <ErrorText>Could not read the location: {pathError}</ErrorText>
+            <ErrorMessage detail={pathError}>
+              Could not read the location.
+            </ErrorMessage>
           ) : (
-            <code className="rounded bg-muted px-2 py-1 text-xs break-all">
+            <code className="max-w-sm rounded-md bg-muted px-2 py-1 font-mono text-xs break-all select-text">
               {path === undefined ? "…" : (path ?? "In memory (not saved)")}
             </code>
           )}
-        </div>
-        <div className="flex flex-wrap gap-2">
+        </SettingRow>
+        <SettingRow
+          label="Backup"
+          hint="A copy of everything, to keep or to move Spectra to another computer."
+        >
           <Button variant="outline" disabled={pending} onClick={backup}>
             <DownloadIcon />
             Back up…
@@ -351,17 +346,24 @@ function DataCard() {
             <ArchiveRestoreIcon />
             Restore…
           </Button>
+        </SettingRow>
+        <SettingRow
+          label="Delete all data"
+          hint="Every Account, Import and Transaction. Spectra starts over as on first launch."
+        >
           <Button variant="destructive" disabled={pending} onClick={deleteAll}>
             <Trash2Icon />
             Delete all data
           </Button>
-        </div>
-        {status ? (
-          <p className="text-sm text-muted-foreground">{status}</p>
-        ) : null}
-        {error ? <ErrorText>{error}</ErrorText> : null}
-      </CardContent>
-    </Card>
+        </SettingRow>
+      </SettingRows>
+      {status ? (
+        <p role="status" className="text-[13px] text-muted-foreground">
+          {status}
+        </p>
+      ) : null}
+      {error ? <ErrorMessage>{error}</ErrorMessage> : null}
+    </SettingsSection>
   )
 }
 
@@ -419,11 +421,7 @@ function NameForm({
           </Button>
         ) : null}
       </div>
-      {error ? <ErrorText>{error}</ErrorText> : null}
+      {error ? <ErrorMessage>{error}</ErrorMessage> : null}
     </form>
   )
-}
-
-function ErrorText({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-destructive">{children}</p>
 }

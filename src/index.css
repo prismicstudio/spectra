@@ -1,13 +1,51 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/inter";
+@import "@fontsource-variable/geist";
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Sheet layout: the content sheet's side gutter (`px-sheet`; flush tables
+ * line their outer columns up with it) and the vertical padding of its
+ * hairline-divided sections (`py-section`; `py-section-lg` for the roomier
+ * form sections of Import and Settings).
+ */
+@theme {
+    --spacing-sheet: calc(var(--spacing) * 8);
+    --spacing-section: calc(var(--spacing) * 6);
+    --spacing-section-lg: calc(var(--spacing) * 7);
+}
+
 @theme inline {
     --font-heading: var(--font-sans);
-    --font-sans: 'Inter Variable', sans-serif;
+    --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+    --color-canvas: var(--canvas);
+    --color-positive: var(--positive);
+    --color-negative: var(--negative);
+    --color-spectrum-1: var(--spectrum-1);
+    --color-spectrum-2: var(--spectrum-2);
+    --color-spectrum-3: var(--spectrum-3);
+    --color-spectrum-4: var(--spectrum-4);
+    --color-spectrum-5: var(--spectrum-5);
+    --color-spectrum-6: var(--spectrum-6);
+    --color-spectrum-7: var(--spectrum-7);
+    --color-spectrum-8: var(--spectrum-8);
+    --color-tx-buy: var(--tx-buy);
+    --color-tx-sell: var(--tx-sell);
+    --color-tx-dividend: var(--tx-dividend);
+    --color-tx-dividend-tax: var(--tx-dividend-tax);
+    --color-tx-deposit: var(--tx-deposit);
+    --color-tx-withdrawal: var(--tx-withdrawal);
+    --color-tx-interest: var(--tx-interest);
+    --color-tx-fx-conversion: var(--tx-fx-conversion);
+    --color-tx-corporate-action: var(--tx-corporate-action);
+    --color-tx-fee: var(--tx-fee);
+    --color-tx-internal: var(--tx-internal);
+    --color-tx-unclassified: var(--tx-unclassified);
+    --color-tx-unclassified-foreground: var(--tx-unclassified-foreground);
+    --color-window-close: var(--window-close);
+    --color-window-close-foreground: var(--window-close-foreground);
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -48,73 +86,144 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/*
+ * Spectrum theme tokens. Every colour in the app goes through these; each
+ * has a light value here and a dark value under `.dark`.
+ *
+ * - `--canvas` is the surface behind the sidebar and the content sheet;
+ *   `--background` is the sheet itself.
+ * - `--positive` / `--negative` colour gains and losses (text-safe, WCAG AA
+ *   on both the sheet and the canvas).
+ * - `--spectrum-1..8` is the ordered allocation palette, "light through a
+ *   prism": the largest slice gets the first hue.
+ * - `--tx-*` is one colour per Transaction Type (see `transactionTypeColors`).
+ *   Related types share a hue family. It is used for the chip's dot and, as a
+ *   faint tint, its background; the label stays in the foreground colour, so
+ *   every chip reads at AA. Unclassified is a solid warning fill with its own
+ *   text colour, so it stands out.
+ * - `--window-close` is the title bar's close button on hover (Windows and
+ *   Linux), the platform's red in both themes.
+ */
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --canvas: #f2f3f5;
+    --background: #ffffff;
+    --foreground: #16181d;
+    --card: #ffffff;
+    --card-foreground: #16181d;
+    --popover: #ffffff;
+    --popover-foreground: #16181d;
+    --primary: #2d5bd7;
+    --primary-foreground: #ffffff;
+    --secondary: #f2f3f5;
+    --secondary-foreground: #16181d;
+    --muted: #f2f3f5;
+    --muted-foreground: #6a6f7b;
+    --accent: #e9ebef;
+    --accent-foreground: #16181d;
+    --destructive: #c23b2b;
+    --border: #e3e5e9;
+    --input: #dadde3;
+    --ring: #2d5bd7;
+    --positive: #0f7a4b;
+    --negative: #c23b2b;
+    --spectrum-1: oklch(0.55 0.17 268);
+    --spectrum-2: oklch(0.62 0.13 230);
+    --spectrum-3: oklch(0.68 0.11 195);
+    --spectrum-4: oklch(0.72 0.13 155);
+    --spectrum-5: oklch(0.8 0.13 110);
+    --spectrum-6: oklch(0.78 0.14 75);
+    --spectrum-7: oklch(0.68 0.16 45);
+    --spectrum-8: oklch(0.6 0.17 20);
+    --tx-buy: oklch(0.55 0.17 268);
+    --tx-sell: oklch(0.62 0.17 48);
+    --tx-dividend: oklch(0.58 0.15 150);
+    --tx-dividend-tax: oklch(0.6 0.07 150);
+    --tx-deposit: oklch(0.58 0.1 192);
+    --tx-withdrawal: oklch(0.63 0.14 68);
+    --tx-interest: oklch(0.62 0.15 128);
+    --tx-fx-conversion: oklch(0.58 0.13 235);
+    --tx-corporate-action: oklch(0.56 0.18 300);
+    --tx-fee: oklch(0.6 0.19 30);
+    --tx-internal: oklch(0.6 0.01 260);
+    --tx-unclassified: oklch(0.82 0.16 85);
+    --tx-unclassified-foreground: #3a2a00;
+    --chart-1: var(--primary);
+    --chart-2: var(--spectrum-4);
+    --chart-3: #9aa1ae;
+    --chart-4: var(--spectrum-7);
+    --chart-5: var(--spectrum-2);
+    --radius: 0.5rem;
+    --sidebar: var(--canvas);
+    --sidebar-foreground: #3b3f48;
+    --sidebar-primary: #2d5bd7;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #e4e6eb;
+    --sidebar-accent-foreground: #16181d;
+    --sidebar-border: transparent;
+    --sidebar-ring: #2d5bd7;
+    --window-close: #c42b1c;
+    --window-close-foreground: #ffffff;
 }
 
+/* Cool slate, not black: the canvas sits below the sheet, popovers above it. */
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --canvas: #15161a;
+    --background: #1b1c21;
+    --foreground: #e6e8ec;
+    --card: #1b1c21;
+    --card-foreground: #e6e8ec;
+    --popover: #212228;
+    --popover-foreground: #e6e8ec;
+    --primary: #7b93ff;
+    --primary-foreground: #111318;
+    --secondary: #24262c;
+    --secondary-foreground: #e6e8ec;
+    --muted: #24262c;
+    --muted-foreground: #8b909c;
+    --accent: #2a2c33;
+    --accent-foreground: #e6e8ec;
+    --destructive: #f0735f;
+    --border: #2a2c33;
+    --input: #33353d;
+    --ring: #7b93ff;
+    --positive: #3dbb7f;
+    --negative: #f0735f;
+    --spectrum-1: oklch(0.62 0.17 268);
+    --spectrum-2: oklch(0.67 0.13 230);
+    --spectrum-3: oklch(0.72 0.11 195);
+    --spectrum-4: oklch(0.74 0.13 155);
+    --spectrum-5: oklch(0.8 0.13 110);
+    --spectrum-6: oklch(0.78 0.14 75);
+    --spectrum-7: oklch(0.7 0.16 45);
+    --spectrum-8: oklch(0.65 0.17 20);
+    --tx-buy: oklch(0.66 0.16 268);
+    --tx-sell: oklch(0.72 0.16 50);
+    --tx-dividend: oklch(0.7 0.15 150);
+    --tx-dividend-tax: oklch(0.68 0.06 150);
+    --tx-deposit: oklch(0.72 0.11 190);
+    --tx-withdrawal: oklch(0.78 0.14 72);
+    --tx-interest: oklch(0.8 0.16 125);
+    --tx-fx-conversion: oklch(0.7 0.12 232);
+    --tx-corporate-action: oklch(0.68 0.16 300);
+    --tx-fee: oklch(0.67 0.18 30);
+    --tx-internal: oklch(0.62 0.01 260);
+    --tx-unclassified: oklch(0.82 0.15 85);
+    --tx-unclassified-foreground: #2a1f00;
+    --chart-1: var(--primary);
+    --chart-2: var(--spectrum-4);
+    --chart-3: #6b707c;
+    --chart-4: var(--spectrum-7);
+    --chart-5: var(--spectrum-2);
+    --sidebar: var(--canvas);
+    --sidebar-foreground: #b4b8c2;
+    --sidebar-primary: #7b93ff;
+    --sidebar-primary-foreground: #111318;
+    --sidebar-accent: #24262c;
+    --sidebar-accent-foreground: #e6e8ec;
+    --sidebar-border: transparent;
+    --sidebar-ring: #7b93ff;
+    --window-close: #c42b1c;
+    --window-close-foreground: #ffffff;
 }
 
 @layer base {
@@ -126,7 +235,21 @@
     }
   html {
     @apply font-sans;
+    /* Tabular figures everywhere, so columns of amounts line up. */
+    font-variant-numeric: tabular-nums;
     }
+}
+
+/* Hover and theme transitions stay still for people who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Keep native WebView controls, including scrollbars, in sync with the app theme. */

@@ -8,9 +8,9 @@ import {
 } from "lucide-react"
 
 import type { UiContribution } from "@/app/registry"
-import { AllocationSection } from "@/components/allocation-section"
-import { PortfolioSummaryCards } from "@/components/portfolio-summary-cards"
-import { ValueHistoryChart } from "@/components/value-history-chart"
+import { PortfolioHeadline } from "@/components/dashboard/portfolio-headline"
+import { ReturnAndCapital } from "@/components/dashboard/return-capital"
+import { ValueChart } from "@/components/dashboard/value-chart"
 import { DashboardScreen } from "./dashboard"
 import { DividendsScreen } from "./dividends"
 import { HoldingDetailScreen } from "./holding-detail"
@@ -84,8 +84,18 @@ export const coreUi: UiContribution = {
     },
   ],
   dashboardWidgets: [
-    { id: "core.summary", component: PortfolioSummaryCards, order: 10 },
-    { id: "core.value-history", component: ValueHistoryChart, order: 20 },
-    { id: "core.allocation", component: AllocationSection, order: 30 },
+    { id: "core.summary", component: PortfolioHeadline, order: 10 },
+    {
+      id: "core.value-history",
+      component: ValueChart,
+      order: 20,
+      placement: "main",
+    },
+    {
+      id: "core.return-capital",
+      component: ReturnAndCapital,
+      order: 30,
+      placement: "side",
+    },
   ],
 }

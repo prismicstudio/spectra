@@ -6,9 +6,10 @@ import type { Account } from "@/api/accounts"
 import { listHoldings, type Holding } from "@/api/holdings"
 import type { Valuation } from "@/api/market"
 import { formatMoney, formatPercent, signTone, type Money } from "@/api/money"
+import { LoadError, Notice } from "@/components/status-message"
+import { QuantityWarning } from "@/components/quantity-warning"
 import { RequiresImports } from "@/components/requires-imports"
 import { SortableHead, useSorted } from "@/components/sortable-head"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
@@ -26,7 +27,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useAccounts } from "@/hooks/use-accounts"
 import { refresh, useMarketData } from "@/hooks/use-market-data"
 import { cn } from "@/lib/utils"
@@ -43,6 +45,13 @@ const PORTFOLIO = "portfolio"
 
 /** Amounts in the Base Currency (default) or each Instrument's trading currency. */
 type CurrencyView = "base" | "trading"
+
+const CURRENCY_VIEWS = [
+  { value: "base", label: "Base Currency" },
+  { value: "trading", label: "Trading currency" },
+] as const satisfies readonly { value: CurrencyView; label: string }[]
+
+const COLUMNS = 9
 
 /** The cost and valuation figures shown for a Holding in `view`. */
 function figures(holding: Holding, view: CurrencyView) {
@@ -106,28 +115,22 @@ function HoldingsView() {
   )
 
   return (
-    <div className="flex flex-col gap-4 p-4 lg:p-6">
-      <div className="flex flex-wrap items-center gap-4">
+    <div className="flex flex-col pt-5 pb-6">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-sheet pb-4">
         <ScopeSelect accounts={accounts} value={scope} onChange={setScope} />
-        <Label className="flex items-center gap-2 text-sm font-normal">
+        <SegmentedControl
+          items={CURRENCY_VIEWS}
+          value={view}
+          onValueChange={setView}
+          aria-label="Currency"
+        />
+        <Label className="flex items-center gap-2 text-[13px] font-normal">
           <Checkbox
             checked={includeClosed}
             onCheckedChange={(checked) => setIncludeClosed(checked)}
           />
           Show closed Holdings
         </Label>
-        <ToggleGroup
-          value={[view]}
-          onValueChange={(value: string[]) =>
-            value[0] && setView(value[0] as CurrencyView)
-          }
-          variant="outline"
-          size="sm"
-          aria-label="Currency"
-        >
-          <ToggleGroupItem value="base">Base Currency</ToggleGroupItem>
-          <ToggleGroupItem value="trading">Trading currency</ToggleGroupItem>
-        </ToggleGroup>
         <div className="ml-auto flex items-center gap-3">
           <MarketStatus />
           <Button
@@ -144,105 +147,109 @@ function HoldingsView() {
         </div>
       </div>
       {loadError ? (
-        <p className="text-sm text-destructive">
-          Could not load Holdings: {loadError.message}
-        </p>
-      ) : sorted === undefined ? null : (
-        <div className="overflow-x-auto rounded-lg border">
-          <Table>
-            <TableHeader className="bg-muted">
-              <TableRow>
-                <SortableHead column="instrument" sort={sort} onSort={toggle}>
-                  Instrument
-                </SortableHead>
-                <SortableHead
-                  column="quantity"
-                  sort={sort}
-                  onSort={toggle}
-                  className="text-right"
+        <LoadError
+          what="Holdings"
+          error={loadError}
+          className="px-sheet py-4"
+        />
+      ) : (
+        <Table flush>
+          <TableHeader>
+            <TableRow>
+              <SortableHead column="instrument" sort={sort} onSort={toggle}>
+                Instrument
+              </SortableHead>
+              <SortableHead
+                column="quantity"
+                sort={sort}
+                onSort={toggle}
+                className="text-right"
+              >
+                Quantity
+              </SortableHead>
+              <SortableHead
+                column="averageCost"
+                sort={sort}
+                onSort={toggle}
+                className="text-right"
+              >
+                Average Cost
+              </SortableHead>
+              <SortableHead
+                column="costValue"
+                sort={sort}
+                onSort={toggle}
+                className="text-right"
+              >
+                Cost value
+              </SortableHead>
+              <SortableHead
+                column="price"
+                sort={sort}
+                onSort={toggle}
+                className="text-right"
+              >
+                Price
+              </SortableHead>
+              <SortableHead
+                column="marketValue"
+                sort={sort}
+                onSort={toggle}
+                className="text-right"
+              >
+                Market value
+              </SortableHead>
+              <SortableHead
+                column="unrealizedPl"
+                sort={sort}
+                onSort={toggle}
+                className="text-right"
+              >
+                Unrealized P/L
+              </SortableHead>
+              <SortableHead
+                column="weight"
+                sort={sort}
+                onSort={toggle}
+                className="text-right"
+              >
+                Weight
+              </SortableHead>
+              <SortableHead
+                column="realizedPl"
+                sort={sort}
+                onSort={toggle}
+                className="text-right"
+              >
+                Realized P/L
+              </SortableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {sorted === undefined ? (
+              <LoadingRows />
+            ) : sorted.length === 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell
+                  colSpan={COLUMNS}
+                  className="py-12 text-center text-muted-foreground"
                 >
-                  Quantity
-                </SortableHead>
-                <SortableHead
-                  column="averageCost"
-                  sort={sort}
-                  onSort={toggle}
-                  className="text-right"
-                >
-                  Average Cost
-                </SortableHead>
-                <SortableHead
-                  column="costValue"
-                  sort={sort}
-                  onSort={toggle}
-                  className="text-right"
-                >
-                  Cost value
-                </SortableHead>
-                <SortableHead
-                  column="price"
-                  sort={sort}
-                  onSort={toggle}
-                  className="text-right"
-                >
-                  Price
-                </SortableHead>
-                <SortableHead
-                  column="marketValue"
-                  sort={sort}
-                  onSort={toggle}
-                  className="text-right"
-                >
-                  Market value
-                </SortableHead>
-                <SortableHead
-                  column="unrealizedPl"
-                  sort={sort}
-                  onSort={toggle}
-                  className="text-right"
-                >
-                  Unrealized P/L
-                </SortableHead>
-                <SortableHead
-                  column="weight"
-                  sort={sort}
-                  onSort={toggle}
-                  className="text-right"
-                >
-                  Weight
-                </SortableHead>
-                <SortableHead
-                  column="realizedPl"
-                  sort={sort}
-                  onSort={toggle}
-                  className="text-right"
-                >
-                  Realized P/L
-                </SortableHead>
+                  {includeClosed
+                    ? "No Holdings in this scope."
+                    : "No open Holdings. Show closed Holdings to see past positions."}
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sorted.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={9}
-                    className="py-8 text-center text-muted-foreground"
-                  >
-                    No open Holdings.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                sorted.map((holding) => (
-                  <HoldingRow
-                    key={`${holding.accountId ?? PORTFOLIO}-${holding.instrument.isin}`}
-                    holding={holding}
-                    shown={holding.shown}
-                  />
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
+            ) : (
+              sorted.map((holding) => (
+                <HoldingRow
+                  key={`${holding.accountId ?? PORTFOLIO}-${holding.instrument.isin}`}
+                  holding={holding}
+                  shown={holding.shown}
+                />
+              ))
+            )}
+          </TableBody>
+        </Table>
       )}
     </div>
   )
@@ -263,7 +270,7 @@ function HoldingRow({
           <span>
             <Link
               to={detailHref(holding)}
-              className="font-medium underline-offset-4 hover:underline"
+              className="rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
             >
               {holding.instrument.name}
             </Link>
@@ -278,19 +285,7 @@ function HoldingRow({
               : null}
           </span>
           {holding.quantityWarning ? (
-            <Badge
-              variant="destructive"
-              className="mt-1"
-              render={
-                <Link
-                  to="/transactions"
-                  title="An unclassified row concerns this Instrument. Review it under Transactions."
-                />
-              }
-            >
-              <TriangleAlertIcon />
-              Quantities may be wrong
-            </Badge>
+            <QuantityWarning className="mt-1" />
           ) : null}
         </div>
       </TableCell>
@@ -312,6 +307,25 @@ function HoldingRow({
       <MoneyCell value={cost?.realizedPl} signed />
     </TableRow>
   )
+}
+
+/** Placeholder rows while Holdings load, so the table doesn't jump. */
+function LoadingRows() {
+  return Array.from({ length: 5 }, (_, i) => (
+    <TableRow key={i} aria-hidden className="hover:bg-transparent">
+      <TableCell>
+        <div className="flex flex-col gap-1.5 py-0.5">
+          <Skeleton className="h-3.5 w-44" />
+          <Skeleton className="h-3 w-24" />
+        </div>
+      </TableCell>
+      {Array.from({ length: COLUMNS - 1 }, (_, j) => (
+        <TableCell key={j}>
+          <Skeleton className="ml-auto h-3.5 w-16" />
+        </TableCell>
+      ))}
+    </TableRow>
+  ))
 }
 
 function MoneyCell({
@@ -362,7 +376,11 @@ function ScopeSelect({
           onChange(next === PORTFOLIO ? PORTFOLIO : Number(next))
       }}
     >
-      <SelectTrigger className="min-w-48" aria-label="Account">
+      <SelectTrigger
+        size="sm"
+        className="min-w-48 text-[13px]"
+        aria-label="Account"
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -413,7 +431,7 @@ function PriceCell({ valuation }: { valuation?: Valuation | null }) {
         <span className="inline-flex items-center justify-end gap-1">
           {price.stale ? (
             <TriangleAlertIcon
-              className="size-3.5 text-amber-500"
+              className="size-3.5 text-muted-foreground"
               aria-label="Stale price"
             >
               <title>
@@ -437,8 +455,9 @@ function MarketStatus() {
   const { report, error } = useMarketData()
   if (error) {
     return (
-      <span className="text-xs text-destructive">
-        Refresh failed: {error.message}
+      <span role="alert" className="text-xs">
+        <span className="text-destructive">Refresh failed.</span>{" "}
+        <span className="text-muted-foreground">{error.message}</span>
       </span>
     )
   }
@@ -453,23 +472,22 @@ function MarketStatus() {
   const rejected = report.disabledSources
   if (rejected.length > 0) {
     return (
-      <span className="inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400">
-        <TriangleAlertIcon className="size-3.5" />
+      <Notice>
         {rejected.join(", ")} rejected your API key and is off for this session;
         using the fallback. Check the key in Settings.
-      </span>
+      </Notice>
     )
   }
   if (report.failures.length === 0) return null
   return (
     <span
-      className="inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400"
       title={report.failures
         .map((f) => `${f.subject} — ${f.message}`)
         .join("\n")}
     >
-      <TriangleAlertIcon className="size-3.5" />
-      {report.failures.length} could not be updated; showing last known prices
+      <Notice>
+        {report.failures.length} could not be updated; showing last known prices
+      </Notice>
     </span>
   )
 }
