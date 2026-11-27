@@ -3,42 +3,100 @@ import type { LucideIcon } from "lucide-react"
 
 export type NavGroup = "main" | "footer"
 
-/**
- * A screen of the app: a route plus, optionally, a sidebar entry.
- * Core screens and (later) Extensions register through the same shape.
- */
-export interface Screen {
-  /** Route path without leading slash; `""` is the start screen. */
+/** A routed screen. `path` has no leading slash; `""` is the start screen. */
+export interface ScreenRoute {
+  path: string
+  /** Shown in the header. */
+  title: string
+  component: ComponentType
+}
+
+/** A sidebar entry linking to a route. */
+export interface NavItem {
+  /** Route path it links to (no leading slash). */
   path: string
   title: string
   icon: LucideIcon
+  group: NavGroup
+  /** Position within its group, ascending. Core uses multiples of 10. */
+  order: number
+}
+
+/** A self-loading card stacked on the Dashboard. */
+export interface DashboardWidget {
+  /** Unique id; Extensions prefix theirs with the Extension id. */
+  id: string
   component: ComponentType
-  nav?: { group: NavGroup; order: number }
+  /** Position on the Dashboard, ascending. Core uses multiples of 10. */
+  order: number
+}
+
+/**
+ * What core or an Extension adds to the UI (ADR 0005). Core's own screens go
+ * through exactly this shape; see `docs/extensions.md`.
+ */
+export interface UiContribution {
+  /** `"core"` or the Extension id. */
+  id: string
+  routes?: readonly ScreenRoute[]
+  navigation?: readonly NavItem[]
+  dashboardWidgets?: readonly DashboardWidget[]
 }
 
 export interface Registry {
-  screens: readonly Screen[]
-  navigation(group: NavGroup): Screen[]
+  routes: readonly ScreenRoute[]
+  navigation(group: NavGroup): NavItem[]
+  dashboardWidgets: readonly DashboardWidget[]
 }
 
-export function createRegistry(screens: readonly Screen[]): Registry {
-  const paths = new Set<string>()
-  for (const screen of screens) {
-    if (paths.has(screen.path)) {
-      throw new Error(`Two screens registered for path "/${screen.path}"`)
-    }
-    paths.add(screen.path)
+export function createRegistry(
+  contributions: readonly UiContribution[]
+): Registry {
+  const ids = new Set<string>()
+  for (const { id } of contributions) {
+    if (ids.has(id)) throw new Error(`Two UI contributions with id "${id}"`)
+    ids.add(id)
   }
+
+  const routes = contributions.flatMap((c) => c.routes ?? [])
+  const navigation = contributions.flatMap((c) => c.navigation ?? [])
+  const widgets = contributions.flatMap((c) => c.dashboardWidgets ?? [])
+
+  unique(routes, (r) => r.path, "route for path /")
+  unique(widgets, (w) => w.id, "Dashboard widget")
+  const paths = new Set(routes.map((r) => r.path))
+  for (const item of navigation) {
+    if (!paths.has(item.path)) {
+      throw new Error(
+        `Navigation item "${item.title}" links to unknown /${item.path}`
+      )
+    }
+  }
+
+  const byOrder = (a: { order: number }, b: { order: number }) =>
+    a.order - b.order
 
   return {
-    screens,
+    routes,
     navigation: (group) =>
-      screens
-        .filter((screen) => screen.nav?.group === group)
-        .sort((a, b) => a.nav!.order - b.nav!.order),
+      navigation.filter((item) => item.group === group).sort(byOrder),
+    dashboardWidgets: [...widgets].sort(byOrder),
   }
 }
 
-export function screenHref(screen: Pick<Screen, "path">) {
-  return `/${screen.path}`
+function unique<T>(
+  items: readonly T[],
+  key: (item: T) => string,
+  what: string
+) {
+  const seen = new Set<string>()
+  for (const item of items) {
+    const k = key(item)
+    if (seen.has(k)) throw new Error(`Two registered for ${what}${k}`)
+    seen.add(k)
+  }
+}
+
+export function href(path: string) {
+  return `/${path}`
 }

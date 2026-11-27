@@ -2,7 +2,7 @@ import type { ComponentProps } from "react"
 import { NavLink, useMatch } from "react-router"
 import { ChartPieIcon } from "lucide-react"
 
-import { screenHref, type Registry, type Screen } from "@/app/registry"
+import { href, type NavItem as NavEntry, type Registry } from "@/app/registry"
 import {
   Sidebar,
   SidebarContent,
@@ -35,8 +35,8 @@ export function AppSidebar({
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavGroup screens={registry.navigation("main")} />
-        <NavGroup screens={registry.navigation("footer")} className="mt-auto" />
+        <NavGroup items={registry.navigation("main")} />
+        <NavGroup items={registry.navigation("footer")} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter />
     </Sidebar>
@@ -44,18 +44,18 @@ export function AppSidebar({
 }
 
 function NavGroup({
-  screens,
+  items,
   className,
 }: {
-  screens: Screen[]
+  items: NavEntry[]
   className?: string
 }) {
   return (
     <SidebarGroup className={className}>
       <SidebarGroupContent>
         <SidebarMenu>
-          {screens.map((screen) => (
-            <NavItem key={screen.path} screen={screen} />
+          {items.map((item) => (
+            <NavItem key={item.path} item={item} />
           ))}
         </SidebarMenu>
       </SidebarGroupContent>
@@ -63,19 +63,19 @@ function NavGroup({
   )
 }
 
-function NavItem({ screen }: { screen: Screen }) {
-  const href = screenHref(screen)
-  const isActive = useMatch({ path: href, end: screen.path === "" }) !== null
+function NavItem({ item }: { item: NavEntry }) {
+  const to = href(item.path)
+  const isActive = useMatch({ path: to, end: item.path === "" }) !== null
 
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={isActive}
-        tooltip={screen.title}
-        render={<NavLink to={href} end />}
+        tooltip={item.title}
+        render={<NavLink to={to} end />}
       >
-        <screen.icon />
-        <span>{screen.title}</span>
+        <item.icon />
+        <span>{item.title}</span>
       </SidebarMenuButton>
     </SidebarMenuItem>
   )
