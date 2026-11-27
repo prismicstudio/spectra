@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
 
-import { formatMoney } from "@/api/money"
 import {
   clearOverride,
   rawRows,
@@ -9,6 +8,7 @@ import {
   type RawRow,
 } from "@/api/overrides"
 import {
+  amountLabel,
   listTransactions,
   TransactionTypeSchema,
   transactionTypeLabels,
@@ -302,9 +302,7 @@ function TransactionsLedger() {
                       {transaction.description}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {transaction.amount
-                        ? formatMoney(transaction.amount)
-                        : ""}
+                      {amountLabel(transaction)}
                     </TableCell>
                   </TableRow>
                 ))
@@ -449,7 +447,7 @@ function TransactionDetail({
         </SheetTitle>
         <SheetDescription>
           {transaction.date}
-          {transaction.amount ? `, ${formatMoney(transaction.amount)}` : ""}
+          {amountLabel(transaction) ? `, ${amountLabel(transaction)}` : ""}
         </SheetDescription>
       </SheetHeader>
       <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-4">

@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { MoneySchema } from "@/api/money"
+import { formatMoney, MoneySchema } from "@/api/money"
 import { command } from "@/lib/ipc"
 
 /** Mirrors `spectra_core::TransactionType`. */
@@ -69,4 +69,23 @@ export interface TransactionQuery {
 
 export function listTransactions(query: TransactionQuery = {}) {
   return command("list_transactions", z.array(TransactionSchema), { query })
+}
+
+const FxConversionDetailsSchema = z.object({
+  kind: z.literal("fxConversion"),
+  sold: MoneySchema,
+  bought: MoneySchema,
+})
+
+/**
+ * The Transaction's cash effect for display: its amount, or for an FX
+ * Conversion (two currencies, no single amount) what was sold and bought.
+ */
+export function amountLabel(transaction: Transaction) {
+  if (transaction.amount) return formatMoney(transaction.amount)
+  const fx = FxConversionDetailsSchema.safeParse(transaction.details)
+  if (fx.success) {
+    return `${formatMoney(fx.data.sold)} → ${formatMoney(fx.data.bought)}`
+  }
+  return ""
 }
