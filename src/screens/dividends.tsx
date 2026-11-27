@@ -189,8 +189,8 @@ function Settled({ settled }: { settled: Money[] }) {
 }
 
 const chartConfig = {
-  net: { label: "Net Dividend", color: "var(--positive)" },
-  withholdingTax: { label: "Withholding Tax", color: "var(--spectrum-7)" },
+  net: { label: "Net Dividend", color: "var(--tx-dividend)" },
+  withholdingTax: { label: "Withholding Tax", color: "var(--tx-dividend-tax)" },
 } satisfies ChartConfig
 
 type Granularity = "month" | "year"
