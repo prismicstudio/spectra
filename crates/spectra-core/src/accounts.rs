@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, Spectra};
+use crate::{Error, Result, Spectra, adapter};
 
 /// Identifier of an [`Account`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -15,6 +15,9 @@ pub struct AccountId(pub i64);
 pub struct Account {
     pub id: AccountId,
     pub name: String,
+    /// Display name of the Account's Broker, set by its first Import and
+    /// never changed after (ADR 0007). `None` until the first Import.
+    pub broker: Option<String>,
 }
 
 impl Spectra {
@@ -27,6 +30,7 @@ impl Spectra {
         Ok(Account {
             id: AccountId(self.conn.last_insert_rowid()),
             name: name.to_owned(),
+            broker: None,
         })
     }
 
@@ -46,6 +50,7 @@ impl Spectra {
         Ok(Account {
             id,
             name: name.to_owned(),
+            broker: self.account_broker(id)?.map(broker_name),
         })
     }
 
@@ -53,17 +58,37 @@ impl Spectra {
     pub fn list_accounts(&self) -> Result<Vec<Account>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, name FROM accounts ORDER BY name COLLATE NOCASE, id")?;
+            .prepare("SELECT id, name, broker FROM accounts ORDER BY name COLLATE NOCASE, id")?;
         let accounts = stmt
             .query_map([], |row| {
                 Ok(Account {
                     id: AccountId(row.get(0)?),
                     name: row.get(1)?,
+                    broker: row.get::<_, Option<String>>(2)?.map(broker_name),
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(accounts)
     }
+}
+
+impl Spectra {
+    /// The Broker Adapter id stored on the Account `id`, if it has one yet.
+    pub(crate) fn account_broker(&self, id: AccountId) -> Result<Option<String>> {
+        use rusqlite::OptionalExtension;
+        self.conn
+            .query_row("SELECT broker FROM accounts WHERE id = ?1", [id.0], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .ok_or(Error::NotFound("Account"))
+    }
+}
+
+/// Display name of the Broker whose adapter id is `id`; the id itself when no
+/// shipped adapter has it.
+pub(crate) fn broker_name(id: String) -> String {
+    adapter::by_id(&id).map_or(id, |a| a.broker().to_owned())
 }
 
 fn account_name(name: &str) -> Result<&str> {

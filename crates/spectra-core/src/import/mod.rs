@@ -14,6 +14,7 @@ use chrono::NaiveDate;
 use rusqlite::{Transaction as SqlTransaction, params};
 use serde::{Deserialize, Serialize};
 
+use crate::accounts::broker_name;
 use crate::adapter::{self, AdapterRow, BrokerAdapter, Detection, ParsedRow};
 use crate::transactions;
 use crate::{
@@ -196,6 +197,11 @@ impl Spectra {
             params![account.0, plan.adapter.id(), plan.export_kind, file.name],
         )?;
         let import = ImportId(tx.last_insert_rowid());
+        // The first Import fixes the Account's Broker (ADR 0007).
+        tx.execute(
+            "UPDATE accounts SET broker = ?1 WHERE id = ?2 AND broker IS NULL",
+            params![plan.adapter.id(), account.0],
+        )?;
 
         let mut new_ids = HashMap::new();
         {
@@ -251,7 +257,7 @@ impl Spectra {
                 Ok(ImportSummary {
                     id: ImportId(row.get(0)?),
                     account_id: AccountId(row.get(1)?),
-                    broker: adapter::by_id(&adapter).map_or(adapter, |a| a.broker().to_owned()),
+                    broker: broker_name(adapter),
                     export_kind: row.get(3)?,
                     file_name: row.get(4)?,
                     imported_at: row.get(5)?,
@@ -322,16 +328,16 @@ impl Spectra {
     }
 
     fn plan_import(&self, account: AccountId, file: &ImportFile) -> Result<Plan> {
-        let exists: bool = self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM accounts WHERE id = ?1)",
-            [account.0],
-            |row| row.get(0),
-        )?;
-        if !exists {
-            return Err(Error::NotFound("Account"));
-        }
-
+        let account_broker = self.account_broker(account)?;
         let (adapter, _) = detect(file)?;
+        if let Some(account_broker) = account_broker
+            && account_broker != adapter.id()
+        {
+            return Err(Error::BrokerMismatch {
+                account_broker: broker_name(account_broker),
+                file_broker: adapter.broker().to_owned(),
+            });
+        }
         let parsed = adapter.parse(file)?;
         let fingerprints = fingerprint::fingerprints(adapter.id(), &parsed.rows);
 

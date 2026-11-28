@@ -49,6 +49,16 @@ impl Core {
 pub struct CommandError {
     kind: &'static str,
     message: String,
+    /// Set for a Broker mismatch: the Account's and the export's Broker.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    brokers: Option<MismatchedBrokers>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MismatchedBrokers {
+    account: String,
+    file: String,
 }
 
 impl From<spectra_core::Error> for CommandError {
@@ -58,14 +68,26 @@ impl From<spectra_core::Error> for CommandError {
             Invalid(_) => "invalid",
             NotFound(_) => "notFound",
             Conflict(_) => "conflict",
+            BrokerMismatch { .. } => "brokerMismatch",
             Database(_) => "internal",
         };
         if kind == "internal" {
             log::error!("{error}");
         }
+        let brokers = match &error {
+            BrokerMismatch {
+                account_broker,
+                file_broker,
+            } => Some(MismatchedBrokers {
+                account: account_broker.clone(),
+                file: file_broker.clone(),
+            }),
+            _ => None,
+        };
         Self {
             kind,
             message: error.to_string(),
+            brokers,
         }
     }
 }

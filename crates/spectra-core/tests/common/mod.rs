@@ -8,6 +8,9 @@ pub const NL_EXPORT: &[u8] = include_bytes!("../fixtures/degiro/account-nl.csv")
 /// automatic FX pair settling two of three open USD Dividends, one that
 /// settles none.
 pub const DIVIDENDS_EXPORT: &[u8] = include_bytes!("../fixtures/degiro/dividends-nl.csv");
+/// An export of the test-only Broker Adapter ("Test Broker"), which the
+/// core's integration tests enable through the `test-broker` feature.
+pub const TEST_BROKER_EXPORT: &[u8] = include_bytes!("../fixtures/test-broker/export.txt");
 pub const EN_EXPORT: &[u8] = include_bytes!("../fixtures/degiro/account-en.csv");
 
 pub const NL_HEADER: &str =

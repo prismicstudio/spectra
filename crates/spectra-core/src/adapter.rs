@@ -73,7 +73,12 @@ pub trait BrokerAdapter: Sync {
 }
 
 /// Every Broker Adapter Spectra ships, consulted in order on import.
+#[cfg(not(feature = "test-broker"))]
 pub static ADAPTERS: &[&dyn BrokerAdapter] = &[&Degiro];
+
+/// [`ADAPTERS`] plus the test-only adapter, for the core's integration tests.
+#[cfg(feature = "test-broker")]
+pub static ADAPTERS: &[&dyn BrokerAdapter] = &[&Degiro, &crate::brokers::test_broker::TestBroker];
 
 /// The derivation versions of every adapter, as stored with the
 /// Transactions they derived, e.g. `degiro:1`.

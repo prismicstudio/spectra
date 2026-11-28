@@ -13,6 +13,16 @@ pub enum Error {
     /// The change would violate a uniqueness rule.
     #[error("{0}")]
     Conflict(String),
+    /// The export is from another Broker than the Account's (ADR 0007).
+    /// Both are display names.
+    #[error(
+        "This export is from {file_broker}, but the Account belongs to {account_broker}. \
+         Import it into a {file_broker} Account instead."
+    )]
+    BrokerMismatch {
+        account_broker: String,
+        file_broker: String,
+    },
     #[error("database error: {0}")]
     Database(#[from] rusqlite::Error),
 }
