@@ -215,9 +215,10 @@ function AccountCard({
               size="sm"
               nativeButton={false}
               render={<Link to={importFlowHref(account.id)} />}
+              aria-label={`Import into ${account.name}`}
             >
               <FileUpIcon />
-              Import export
+              Import
             </Button>
             <Button
               variant="ghost"
