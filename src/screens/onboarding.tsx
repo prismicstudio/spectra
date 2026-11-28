@@ -123,7 +123,7 @@ function StepIndicator({ current }: { current: number }) {
 /**
  * Welcome, and the Base Currency: the user's own if they chose one before
  * (e.g. they deleted their last Account), else preselected from the system
- * locale.
+ * time zone (where the user lives), then its locale.
  */
 function WelcomeStep({ onDone }: { onDone: () => void }) {
   const [currency, setCurrency] = useState<string>()
@@ -131,12 +131,15 @@ function WelcomeStep({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState<string>()
 
   useEffect(() => {
-    const locales = navigator.languages ?? [navigator.language]
+    const system = {
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      locales: navigator.languages ?? [navigator.language],
+    }
     let current = true
     getSettings()
       .catch(() => undefined)
       .then((settings) => {
-        if (current) setCurrency(initialBaseCurrency(settings, locales))
+        if (current) setCurrency(initialBaseCurrency(settings, system))
       })
     return () => {
       current = false
