@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useMarketBound } from "@/hooks/use-market-bound"
 import { LoadError, Notice } from "@/components/status-message"
 
-import { Amount, SignedAmount } from "./figures"
+import { Amount, FiguresPending, SignedAmount } from "./figures"
 
 const loadSummary = () => portfolioSummary()
 
@@ -14,25 +14,35 @@ const loadSummary = () => portfolioSummary()
  * sits, as two statement-style label/value lists.
  */
 export function ReturnAndCapital() {
-  const { data, error } = useMarketBound(loadSummary)
+  const { data, error, pending } = useMarketBound(loadSummary)
 
   if (error) return <LoadError what="the Portfolio summary" error={error} />
   if (!data) return <ListsSkeleton />
   return (
-    <div className="flex flex-col gap-8">
-      <ReturnList summary={data} />
-      <CapitalList summary={data} />
-    </div>
+    <FiguresPending value={pending}>
+      <div className="flex flex-col gap-8">
+        <ReturnList summary={data} pending={pending} />
+        <CapitalList summary={data} />
+      </div>
+    </FiguresPending>
   )
 }
 
-function ReturnList({ summary }: { summary: PortfolioSummary }) {
+function ReturnList({
+  summary,
+  pending,
+}: {
+  summary: PortfolioSummary
+  /** Missing exchange rates may still arrive. */
+  pending: boolean
+}) {
   const r = summary.totalReturn
   return (
     <LabelValueList
       title="Return"
       footer={
-        summary.uncosted.length > 0 && (
+        summary.uncosted.length > 0 &&
+        !pending && (
           <Notice className="mt-2">
             Realized P/L needs an exchange rate for the cost of:{" "}
             {summary.uncosted.map((i) => i.name).join(", ")}

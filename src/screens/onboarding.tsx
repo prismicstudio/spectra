@@ -45,9 +45,10 @@ export function Onboarding() {
   const flow = useImport({
     initialTarget: NEW_ACCOUNT,
     onCommitted: async () => {
-      await enterApp()
-      // The new Instruments have no prices yet.
+      // The new Instruments have no prices yet. Start fetching them before
+      // the Dashboard opens, so it shows them as loading, not Unknown.
       void refresh(true)
+      await enterApp()
     },
   })
 
@@ -60,6 +61,15 @@ export function Onboarding() {
     invalidate()
     const accounts = await reloadAccounts()
     return (accounts?.length ?? 0) > 0
+  }
+
+  /**
+   * After a restore: as on launch, offers the core a refresh (the backup's
+   * prices may be days old), then enters the app.
+   */
+  function enterRestored() {
+    void refresh(false)
+    return enterApp()
   }
 
   return (
@@ -79,7 +89,7 @@ export function Onboarding() {
               <FirstImportStep flow={flow} onBack={() => setStep("welcome")} />
             )}
           </div>
-          <RestoreFooter onRestored={enterApp} />
+          <RestoreFooter onRestored={enterRestored} />
         </div>
       </main>
     </div>

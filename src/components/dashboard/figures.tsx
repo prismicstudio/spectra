@@ -1,9 +1,32 @@
+import { createContext, useContext } from "react"
 import { cn } from "cn"
 
 import { formatMoney, signTone, type Money } from "@/api/money"
 
-/** A figure the core can't compute yet. */
-export function Unknown() {
+/**
+ * Whether the figures inside may still arrive: market data is being
+ * refreshed or reloaded (see `useMarketBound`'s `pending`).
+ */
+export const FiguresPending = createContext(false)
+
+/**
+ * A figure the core can't compute: a placeholder while it may still arrive
+ * (`FiguresPending`), else "Unknown". `className` sizes the placeholder.
+ */
+export function Unknown({ className }: { className?: string }) {
+  if (useContext(FiguresPending)) {
+    return (
+      <span
+        data-slot="skeleton"
+        aria-busy
+        aria-label="Loading"
+        className={cn(
+          "inline-block h-[1em] w-16 animate-pulse rounded-md bg-muted align-middle",
+          className
+        )}
+      />
+    )
+  }
   return <span className="text-muted-foreground">Unknown</span>
 }
 

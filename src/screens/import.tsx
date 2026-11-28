@@ -9,13 +9,15 @@ import { ImportTargetPicker } from "@/components/import/import-target-picker"
 import { ErrorMessage } from "@/components/status-message"
 import { useAccounts } from "@/hooks/use-accounts"
 import { useImport } from "@/hooks/use-import"
+import { refresh } from "@/hooks/use-market-data"
 import { initialTargetChoice, type TargetChoice } from "@/lib/import-target"
 import type { AccountsLocationState } from "./accounts"
 
 /**
  * Imports an export into an Account. `?account=<id>` preselects that
  * Account; without it (or with no Accounts) "New Account…" is preselected.
- * After the commit it returns to the Accounts screen, which shows the Import.
+ * After the commit it returns to the Accounts screen, which shows the Import,
+ * and fetches prices for any new Instruments.
  */
 export function ImportScreen() {
   const { accounts, loadError } = useAccounts()
@@ -35,6 +37,8 @@ export function ImportScreen() {
       accounts={accounts}
       initialTarget={initialTargetChoice(accounts, search.get("account"))}
       onCommitted={(imported) => {
+        // The Import may add Instruments without prices yet.
+        void refresh(true)
         const state: AccountsLocationState = { imported }
         void navigate("/accounts", { state })
       }}

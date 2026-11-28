@@ -10,6 +10,7 @@ import { formatMoney, formatPercent } from "@/api/money"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMarketData } from "@/hooks/use-market-data"
+import { awaitingMarketData } from "@/lib/market-pending"
 import { DIMENSIONS, sliceColors, sliceLabel } from "./allocation"
 import { LoadError, Notice } from "@/components/status-message"
 
@@ -21,15 +22,18 @@ import { LoadError, Notice } from "@/components/status-message"
 export function SpectrumBar() {
   const [dimension, setDimension] = useState<AllocationDimension>("holding")
   const [loaded, setLoaded] = useState<Allocation>()
+  const [loadedVersion, setLoadedVersion] = useState(0)
   const [error, setError] = useState<Error>()
   const market = useMarketData()
 
   useEffect(() => {
     let cancelled = false
+    const version = market.version
     loadAllocation(dimension).then(
       (result) => {
         if (cancelled) return
         setLoaded(result)
+        setLoadedVersion(version)
         setError(undefined)
       },
       (failure: Error) => !cancelled && setError(failure)
@@ -41,6 +45,9 @@ export function SpectrumBar() {
 
   // While another dimension loads, the previous one stays up, dimmed.
   const stale = loaded !== undefined && loaded.dimension !== dimension
+  // No priced Holdings yet, but the refresh in flight may price them.
+  const awaitingPrices =
+    loaded?.slices.length === 0 && awaitingMarketData(market, loadedVersion)
 
   return (
     <div>
@@ -56,7 +63,7 @@ export function SpectrumBar() {
       </div>
       {error ? (
         <LoadError what="the allocation" error={error} />
-      ) : !loaded ? (
+      ) : !loaded || awaitingPrices ? (
         <div aria-busy>
           <Skeleton className="h-3.5 w-full rounded-full" />
           <div className="mt-4 flex gap-6">
