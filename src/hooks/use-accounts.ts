@@ -36,6 +36,7 @@ export function useAccounts() {
   return {
     accounts,
     loadError,
+    reload,
     create: async (name: string) => {
       await createAccount(name)
       await reload()
