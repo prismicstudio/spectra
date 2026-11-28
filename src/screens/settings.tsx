@@ -1,13 +1,8 @@
 import { useEffect, useState } from "react"
-import { open, save } from "@tauri-apps/plugin-dialog"
+import { save } from "@tauri-apps/plugin-dialog"
 import { ArchiveRestoreIcon, DownloadIcon, Trash2Icon } from "lucide-react"
 
-import {
-  backupDatabase,
-  databasePath,
-  deleteAllData,
-  restoreDatabase,
-} from "@/api/data"
+import { backupDatabase, databasePath, deleteAllData } from "@/api/data"
 import { GeneralSettings, PrivacySettings } from "@/components/general-settings"
 import { MarketDataSettings } from "@/components/market-data-settings"
 import {
@@ -17,10 +12,10 @@ import {
 } from "@/components/settings-section"
 import { ErrorMessage } from "@/components/status-message"
 import { Button } from "@/components/ui/button"
+import { reloadAccounts } from "@/hooks/use-accounts"
+import { invalidate } from "@/hooks/use-market-data"
 import { confirmDestructive } from "@/lib/confirm"
-
-/** File extension of backups; any SQLite file name is accepted on restore. */
-const BACKUP_EXTENSION = "spectra"
+import { BACKUP_EXTENSION, restoreFromBackup } from "@/lib/restore-backup"
 
 export function SettingsScreen() {
   return (
@@ -74,26 +69,9 @@ function DataSection() {
 
   const restore = () =>
     run(async () => {
-      const source = await open({
-        title: "Restore Spectra data from a backup",
-        multiple: false,
-        directory: false,
-        filters: [
-          {
-            name: "Spectra backup",
-            extensions: [BACKUP_EXTENSION, "db", "sqlite"],
-          },
-        ],
-      })
-      if (source === null) return undefined
-      const confirmed = await confirmDestructive(
-        "Replace all data?",
-        `Restoring replaces all current Accounts, Imports and Transactions with the contents of ${source}. Back up first if you want to keep them.`,
-        "Restore"
-      )
-      if (!confirmed) return undefined
-      await restoreDatabase(source)
+      if (!(await restoreFromBackup())) return undefined
       // Every screen holds data loaded before the restore: start afresh.
+      // A backup without Accounts reopens on onboarding.
       window.location.reload()
       return undefined
     })
@@ -107,7 +85,10 @@ function DataSection() {
       )
       if (!confirmed) return undefined
       await deleteAllData()
-      window.location.reload()
+      // With no Accounts left the app returns to onboarding, which unmounts
+      // every screen; they load afresh once an Account exists again.
+      invalidate()
+      await reloadAccounts()
       return undefined
     })
 

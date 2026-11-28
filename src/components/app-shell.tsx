@@ -61,7 +61,7 @@ export function ScreenHeader({ title }: { title: string }) {
 }
 
 /** The sidebar header, in the title bar: lined up with the nav icons. */
-function Wordmark() {
+export function Wordmark() {
   return (
     <div className="flex items-center gap-2.5 px-5">
       <SpectrumMark />
