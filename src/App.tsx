@@ -47,7 +47,10 @@ function Shell({ registry }: { registry: Registry }) {
 function ScreenPage({ screen }: { screen: ScreenRoute }) {
   return (
     <>
-      <ScreenHeader title={screen.title} />
+      <ScreenHeader
+        title={screen.title}
+        actions={screen.actions ? <screen.actions /> : undefined}
+      />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <screen.component />
       </div>

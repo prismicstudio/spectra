@@ -11,7 +11,7 @@ import type { UiContribution } from "@/app/registry"
 import { PortfolioHeadline } from "@/components/dashboard/portfolio-headline"
 import { ReturnAndCapital } from "@/components/dashboard/return-capital"
 import { ValueChart } from "@/components/dashboard/value-chart"
-import { AccountsScreen } from "./accounts"
+import { AccountsScreen, AddAccountButton } from "./accounts"
 import { DashboardScreen } from "./dashboard"
 import { DividendsScreen } from "./dividends"
 import { HoldingDetailScreen } from "./holding-detail"
@@ -37,7 +37,12 @@ export const coreUi: UiContribution = {
       component: TransactionsScreen,
     },
     { path: "dividends", title: "Dividends", component: DividendsScreen },
-    { path: "accounts", title: "Accounts", component: AccountsScreen },
+    {
+      path: "accounts",
+      title: "Accounts",
+      component: AccountsScreen,
+      actions: AddAccountButton,
+    },
     // The import flow: opened from an Account or "Add Account", not the sidebar.
     { path: "import", title: "Import", component: ImportScreen },
     { path: "settings", title: "Settings", component: SettingsScreen },

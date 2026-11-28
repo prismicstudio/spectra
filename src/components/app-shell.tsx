@@ -52,10 +52,20 @@ export function AppShell({
 }
 
 /** Slim header at the top of the sheet carrying the screen title. */
-export function ScreenHeader({ title }: { title: string }) {
+export function ScreenHeader({
+  title,
+  actions,
+}: {
+  title: string
+  /** At the end of the header, e.g. the screen's main button. */
+  actions?: ReactNode
+}) {
   return (
-    <header className="flex h-(--shell-header-height) shrink-0 items-center border-b px-6">
+    <header className="flex h-(--shell-header-height) shrink-0 items-center justify-between gap-4 border-b px-6">
       <h1 className="truncate text-[14px] font-medium">{title}</h1>
+      {actions ? (
+        <div className="flex shrink-0 items-center gap-2">{actions}</div>
+      ) : null}
     </header>
   )
 }

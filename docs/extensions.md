@@ -121,7 +121,8 @@ export const forecastUi: UiContribution = {
 ```
 
 - **Routes**: path without leading slash, hash-routed, title shown in the
-  header. Paths must be unique across contributions.
+  header. Paths must be unique across contributions. An optional `actions`
+  component is shown at the end of the header (e.g. the screen's main button).
 - **Navigation**: sidebar entries in group `main` or `footer`, sorted by
   `order`; core uses multiples of 10, so Extensions slot in between. Each item
   must link to a registered route.

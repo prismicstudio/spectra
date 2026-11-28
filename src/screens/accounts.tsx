@@ -26,6 +26,20 @@ import { importsByAccount } from "@/lib/account-imports"
 import { confirmDestructive } from "@/lib/confirm"
 import { importFlowHref } from "@/lib/import-target"
 
+/** The Accounts screen's header action: the import flow into a new Account. */
+export function AddAccountButton() {
+  return (
+    <Button
+      size="sm"
+      nativeButton={false}
+      render={<Link to={importFlowHref()} />}
+    >
+      <PlusIcon />
+      Add Account
+    </Button>
+  )
+}
+
 /** What the import flow hands the Accounts screen after a commit. */
 export interface AccountsLocationState {
   imported?: ImportReport
@@ -49,7 +63,7 @@ export function AccountsScreen() {
 
   return (
     <div className="flex flex-col pb-4">
-      <section className="flex flex-wrap items-end justify-between gap-4 px-sheet pt-8 pb-6">
+      <section className="px-sheet pt-8 pb-6">
         <div>
           <h2 className="text-[17px] font-semibold tracking-tight">
             Your broker accounts
@@ -59,10 +73,6 @@ export function AccountsScreen() {
             and all Accounts together make up your Portfolio.
           </p>
         </div>
-        <Button nativeButton={false} render={<Link to={importFlowHref()} />}>
-          <PlusIcon />
-          Add Account
-        </Button>
       </section>
 
       {imported && importedInto ? (
