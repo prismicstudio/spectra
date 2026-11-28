@@ -9,7 +9,7 @@ A firm holding the investor's securities and cash, whose exports Spectra reads (
 _Avoid_: Exchange, platform
 
 **Account**:
-One investor's account at one Broker; every Import lands in exactly one Account.
+One investor's account at one Broker; every Import lands in exactly one Account. Its Broker is fixed by its first Import and never changes; afterwards it rejects Imports from any other Broker.
 _Avoid_: Profile, user
 
 **Portfolio**:
