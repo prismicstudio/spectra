@@ -7,6 +7,8 @@
 //! `YYYY-MM-DD,description` line per row. Every row derives one Unclassified
 //! Transaction.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use chrono::NaiveDate;
 
 use crate::adapter::{AdapterRow, BrokerAdapter, Detection, ParsedFile, ParsedRow};
@@ -16,6 +18,20 @@ use crate::{DerivedTransaction, Error, Result, TransactionDetails, TransactionTy
 const MARKER: &str = "SPECTRA TEST BROKER";
 
 pub struct TestBroker;
+
+static REGISTERED: AtomicBool = AtomicBool::new(false);
+
+/// Adds the Test Broker to the adapters in use, for the rest of the process.
+pub fn register() {
+    REGISTERED.store(true, Ordering::Relaxed);
+}
+
+/// The Test Broker, once [`register`]ed.
+pub(crate) fn registered() -> Option<&'static dyn BrokerAdapter> {
+    REGISTERED
+        .load(Ordering::Relaxed)
+        .then_some(&TestBroker as &dyn BrokerAdapter)
+}
 
 impl BrokerAdapter for TestBroker {
     fn id(&self) -> &'static str {

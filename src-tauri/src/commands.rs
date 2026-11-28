@@ -49,16 +49,6 @@ impl Core {
 pub struct CommandError {
     kind: &'static str,
     message: String,
-    /// Set for a Broker mismatch: the Account's and the export's Broker.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    brokers: Option<MismatchedBrokers>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MismatchedBrokers {
-    account: String,
-    file: String,
 }
 
 impl From<spectra_core::Error> for CommandError {
@@ -74,20 +64,9 @@ impl From<spectra_core::Error> for CommandError {
         if kind == "internal" {
             log::error!("{error}");
         }
-        let brokers = match &error {
-            BrokerMismatch {
-                account_broker,
-                file_broker,
-            } => Some(MismatchedBrokers {
-                account: account_broker.clone(),
-                file: file_broker.clone(),
-            }),
-            _ => None,
-        };
         Self {
             kind,
             message: error.to_string(),
-            brokers,
         }
     }
 }
@@ -100,6 +79,7 @@ pub(crate) fn core_commands<R: tauri::Runtime>() -> crate::CommandSet<R> {
         list_accounts,
         create_account,
         rename_account,
+        check_account_name,
         preview_import,
         commit_import,
         cancel_import_preview,
@@ -148,6 +128,12 @@ pub fn list_accounts(core: State<'_, Core>) -> CommandResult<Vec<Account>> {
 #[tauri::command]
 pub fn create_account(core: State<'_, Core>, name: String) -> CommandResult<Account> {
     core.with(|s| s.create_account(&name))
+}
+
+/// Checks, without writing, that a new Account could be named `name`.
+#[tauri::command]
+pub fn check_account_name(core: State<'_, Core>, name: String) -> CommandResult<()> {
+    core.with(|s| s.check_account_name(&name))
 }
 
 #[tauri::command]

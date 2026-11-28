@@ -14,7 +14,7 @@ use chrono::NaiveDate;
 use rusqlite::{Transaction as SqlTransaction, params};
 use serde::{Deserialize, Serialize};
 
-use crate::accounts::{broker_name, check_new_account_name, insert_account};
+use crate::accounts::{broker_name, check_new_account_name, free_account_name, insert_account};
 use crate::adapter::{self, AdapterRow, BrokerAdapter, Detection, ParsedRow};
 use crate::transactions;
 use crate::{
@@ -63,9 +63,12 @@ pub enum ImportTarget {
     Existing {
         account_id: AccountId,
     },
-    /// Named by the user; previewing only checks the name is free.
+    /// Named by the user: `None` until then, which a preview allows (it
+    /// suggests a name) but a commit refuses. A given name is checked by
+    /// the preview too (non-blank, not taken).
     New {
-        name: String,
+        #[serde(default)]
+        name: Option<String>,
     },
 }
 
@@ -100,6 +103,9 @@ pub struct ImportReport {
     /// The Account the Import lands in; `None` while previewing into a new
     /// Account, which only the commit creates.
     pub account_id: Option<AccountId>,
+    /// Previewing into a new Account: a free name for it, after the detected
+    /// Broker (e.g. "DEGIRO", or "DEGIRO 2" when that is taken).
+    pub suggested_account_name: Option<String>,
     pub broker: String,
     pub export_kind: String,
     pub file_name: String,
@@ -219,7 +225,8 @@ const DERIVATION_RULES: &str = "derivation_rules";
 
 impl Spectra {
     /// Reports what importing `file` into `target` would do. Writes nothing:
-    /// a new Account's name is only checked (non-blank, not taken).
+    /// a new Account's name, if given, is only checked (non-blank, not
+    /// taken), and a free name after the detected Broker is suggested.
     pub fn preview_import(
         &self,
         target: impl Into<ImportTarget>,
@@ -227,7 +234,12 @@ impl Spectra {
     ) -> Result<ImportReport> {
         let target = target.into();
         let plan = self.plan_import(&target, file)?;
-        Ok(report(&plan, file, target.account(), None))
+        let mut report = report(&plan, file, target.account(), None);
+        if let ImportTarget::New { .. } = target {
+            report.suggested_account_name =
+                Some(free_account_name(&self.conn, plan.adapter.broker())?);
+        }
+        Ok(report)
     }
 
     /// Imports `file` into `target`: stores its new Raw Rows and re-derives
@@ -243,7 +255,7 @@ impl Spectra {
         let tx = self.conn.unchecked_transaction()?;
         let account = match &target {
             ImportTarget::Existing { account_id } => *account_id,
-            ImportTarget::New { name } => insert_account(&tx, name)?,
+            ImportTarget::New { name } => insert_account(&tx, name.as_deref().unwrap_or(""))?,
         };
         tx.execute(
             "INSERT INTO imports (account_id, adapter, export_kind, file_name) VALUES (?1, ?2, ?3, ?4)",
@@ -381,33 +393,34 @@ impl Spectra {
     }
 
     fn plan_import(&self, target: &ImportTarget, file: &ImportFile) -> Result<Plan> {
-        let account = match target {
-            ImportTarget::Existing { account_id } => Some(*account_id),
+        // What the target already has: a new Account has nothing yet.
+        let (account_broker_id, stored, overrides) = match target {
+            ImportTarget::Existing { account_id } => (
+                self.account_broker_id(*account_id)?
+                    .map(|broker| (*account_id, broker)),
+                self.stored_rows(*account_id)?,
+                self.overrides(*account_id)?,
+            ),
             ImportTarget::New { name } => {
-                check_new_account_name(&self.conn, name)?;
-                None
+                if let Some(name) = name {
+                    check_new_account_name(&self.conn, name)?;
+                }
+                (None, Vec::new(), HashMap::new())
             }
         };
-        let account_broker = match account {
-            Some(account) => self.account_broker(account)?,
-            None => None,
-        };
         let (adapter, _) = detect(file)?;
-        if let Some(account_broker) = account_broker
-            && account_broker != adapter.id()
+        if let Some((account_id, broker_id)) = account_broker_id
+            && broker_id != adapter.id()
         {
             return Err(Error::BrokerMismatch {
-                account_broker: broker_name(account_broker),
+                account: self.account_name(account_id)?,
+                account_broker: broker_name(broker_id),
                 file_broker: adapter.broker().to_owned(),
             });
         }
         let parsed = adapter.parse(file)?;
         let fingerprints = fingerprint::fingerprints(adapter.id(), &parsed.rows);
 
-        let stored = match account {
-            Some(account) => self.stored_rows(account)?,
-            None => Vec::new(),
-        };
         let by_fingerprint: HashMap<&str, RawRowId> = stored
             .iter()
             .map(|row| (row.fingerprint.as_str(), row.id))
@@ -417,10 +430,6 @@ impl Spectra {
             .map(|f| by_fingerprint.get(f.as_str()).copied())
             .collect();
 
-        let overrides = match account {
-            Some(account) => self.overrides(account)?,
-            None => HashMap::new(),
-        };
         let mut rows = account_rows(&stored);
         for (i, row) in parsed.rows.iter().enumerate() {
             if duplicate_of[i].is_none() {
@@ -599,10 +608,10 @@ fn parse_cells(json: &str) -> Result<Vec<String>> {
 
 /// The adapter that accepts `file`, consulting the registry in order.
 fn detect(file: &ImportFile) -> Result<(&'static dyn BrokerAdapter, &'static str)> {
-    for adapter in adapter::ADAPTERS {
+    for adapter in adapter::adapters() {
         match adapter.detect(file) {
             Detection::NotMine => continue,
-            Detection::Accepted { export_kind } => return Ok((*adapter, export_kind)),
+            Detection::Accepted { export_kind } => return Ok((adapter, export_kind)),
             Detection::Rejected(reason) => return Err(Error::Invalid(reason)),
         }
     }
@@ -646,6 +655,7 @@ fn report(
     ImportReport {
         import_id,
         account_id,
+        suggested_account_name: None,
         broker: plan.adapter.broker().to_owned(),
         export_kind: plan.export_kind.to_owned(),
         file_name: file.name.clone(),

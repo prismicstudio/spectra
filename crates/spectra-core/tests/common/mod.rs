@@ -8,9 +8,6 @@ pub const NL_EXPORT: &[u8] = include_bytes!("../fixtures/degiro/account-nl.csv")
 /// automatic FX pair settling two of three open USD Dividends, one that
 /// settles none.
 pub const DIVIDENDS_EXPORT: &[u8] = include_bytes!("../fixtures/degiro/dividends-nl.csv");
-/// An export of the test-only Broker Adapter ("Test Broker"), which the
-/// core's integration tests enable through the `test-broker` feature.
-pub const TEST_BROKER_EXPORT: &[u8] = include_bytes!("../fixtures/test-broker/export.txt");
 pub const EN_EXPORT: &[u8] = include_bytes!("../fixtures/degiro/account-en.csv");
 
 pub const NL_HEADER: &str =
@@ -22,6 +19,17 @@ pub fn workspace() -> (Spectra, Account) {
     let spectra = Spectra::open_in_memory().unwrap();
     let account = spectra.create_account("DEGIRO").unwrap();
     (spectra, account)
+}
+
+/// An export of the test-only Broker Adapter ("Test Broker"), registered
+/// first: the `test-broker` feature (which only the core's own tests enable)
+/// compiles the adapter in, but only registering it makes imports detect it.
+pub fn test_broker_export() -> ImportFile {
+    spectra_core::test_broker::register();
+    file(
+        "export.txt",
+        include_bytes!("../fixtures/test-broker/export.txt"),
+    )
 }
 
 pub fn file(name: &str, bytes: &[u8]) -> ImportFile {

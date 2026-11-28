@@ -32,6 +32,10 @@ use rusqlite::Connection;
 
 pub use accounts::{Account, AccountId};
 pub use allocation::{Allocation, AllocationDimension, AllocationQuery, AllocationSlice};
+/// The test-only Broker Adapter, for the core's own integration tests.
+#[cfg(feature = "test-broker")]
+#[doc(hidden)]
+pub use brokers::test_broker;
 pub use chrono::NaiveDate;
 pub use corporate_actions::{CorporateAction, CorporateActionLeg};
 pub use dividends::{

@@ -7,7 +7,14 @@ use common::*;
 use spectra_core::{Error, ImportTarget, Spectra};
 
 fn new_account(name: &str) -> ImportTarget {
-    ImportTarget::New { name: name.into() }
+    ImportTarget::New {
+        name: Some(name.into()),
+    }
+}
+
+/// A new Account the user has not named yet, as previewed before naming.
+fn unnamed_new_account() -> ImportTarget {
+    ImportTarget::New { name: None }
 }
 
 #[test]
@@ -147,7 +154,7 @@ fn a_new_account_takes_the_broker_of_its_first_export() {
     let spectra = Spectra::open_in_memory().unwrap();
 
     let report = spectra
-        .commit_import(new_account("Test"), &file("export.txt", TEST_BROKER_EXPORT))
+        .commit_import(new_account("Test"), &test_broker_export())
         .unwrap();
 
     assert_eq!(report.broker, "Test Broker");
@@ -179,4 +186,82 @@ fn import_targets_are_read_from_the_shape_the_ui_sends() {
 
     assert_eq!(existing, ImportTarget::from(spectra_core::AccountId(7)));
     assert_eq!(new, new_account("DEGIRO"));
+    let unnamed: ImportTarget = serde_json::from_str(r#"{"kind":"new"}"#).unwrap();
+    assert_eq!(unnamed, unnamed_new_account());
+}
+
+#[test]
+fn previewing_into_a_new_account_suggests_the_brokers_name() {
+    let spectra = Spectra::open_in_memory().unwrap();
+
+    let preview = spectra
+        .preview_import(unnamed_new_account(), &file("Account.csv", NL_EXPORT))
+        .unwrap();
+
+    assert_eq!(preview.suggested_account_name.as_deref(), Some("DEGIRO"));
+}
+
+#[test]
+fn the_suggested_name_is_numbered_past_taken_names_ignoring_case() {
+    let spectra = Spectra::open_in_memory().unwrap();
+    spectra.create_account("DEGIRO").unwrap();
+    spectra.create_account("degiro 2").unwrap();
+
+    let preview = spectra
+        .preview_import(unnamed_new_account(), &file("Account.csv", NL_EXPORT))
+        .unwrap();
+
+    assert_eq!(preview.suggested_account_name.as_deref(), Some("DEGIRO 3"));
+}
+
+#[test]
+fn the_suggested_name_follows_the_detected_broker() {
+    let spectra = Spectra::open_in_memory().unwrap();
+
+    let preview = spectra
+        .preview_import(unnamed_new_account(), &test_broker_export())
+        .unwrap();
+
+    assert_eq!(
+        preview.suggested_account_name.as_deref(),
+        Some("Test Broker")
+    );
+}
+
+#[test]
+fn previewing_into_an_existing_account_suggests_no_name() {
+    let (spectra, account) = workspace();
+
+    let preview = spectra
+        .preview_import(account.id, &file("Account.csv", NL_EXPORT))
+        .unwrap();
+
+    assert_eq!(preview.suggested_account_name, None);
+}
+
+#[test]
+fn committing_into_an_unnamed_new_account_is_invalid() {
+    let spectra = Spectra::open_in_memory().unwrap();
+
+    assert!(matches!(
+        spectra.commit_import(unnamed_new_account(), &file("Account.csv", NL_EXPORT)),
+        Err(Error::Invalid(_))
+    ));
+    assert!(spectra.list_accounts().unwrap().is_empty());
+}
+
+#[test]
+fn a_new_account_name_is_checked_without_writing() {
+    let (spectra, _) = workspace();
+
+    assert!(spectra.check_account_name("Savings").is_ok());
+    assert!(matches!(
+        spectra.check_account_name("   "),
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        spectra.check_account_name(" degiro "),
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(spectra.list_accounts().unwrap().len(), 1);
 }

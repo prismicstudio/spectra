@@ -73,23 +73,27 @@ pub trait BrokerAdapter: Sync {
 }
 
 /// Every Broker Adapter Spectra ships, consulted in order on import.
-#[cfg(not(feature = "test-broker"))]
 pub static ADAPTERS: &[&dyn BrokerAdapter] = &[&Degiro];
 
-/// [`ADAPTERS`] plus the test-only adapter, for the core's integration tests.
-#[cfg(feature = "test-broker")]
-pub static ADAPTERS: &[&dyn BrokerAdapter] = &[&Degiro, &crate::brokers::test_broker::TestBroker];
+/// The adapters in use: [`ADAPTERS`], plus the test-only adapter once the
+/// core's integration tests have registered it.
+pub(crate) fn adapters() -> impl Iterator<Item = &'static dyn BrokerAdapter> {
+    #[cfg(not(feature = "test-broker"))]
+    let registered: Option<&'static dyn BrokerAdapter> = None;
+    #[cfg(feature = "test-broker")]
+    let registered = crate::brokers::test_broker::registered();
+    ADAPTERS.iter().copied().chain(registered)
+}
 
 /// The derivation versions of every adapter, as stored with the
 /// Transactions they derived, e.g. `degiro:1`.
 pub(crate) fn rules_versions() -> String {
-    ADAPTERS
-        .iter()
+    adapters()
         .map(|a| format!("{}:{}", a.id(), a.rules_version()))
         .collect::<Vec<_>>()
         .join(",")
 }
 
 pub(crate) fn by_id(id: &str) -> Option<&'static dyn BrokerAdapter> {
-    ADAPTERS.iter().copied().find(|a| a.id() == id)
+    adapters().find(|a| a.id() == id)
 }

@@ -8,7 +8,10 @@ repository.workspace = true
 
 [features]
 # A minimal second Broker Adapter, for the core's own integration tests only
-# (enabled by the dev-dependency on this crate below). Never ship it.
+# (enabled by the dev-dependency on this crate below). Never ship it. Cargo
+# unifies features within a workspace build, so other members' test builds
+# compile it in too; it stays inert until `test_broker::register()` is called,
+# which only `tests/common` does.
 test-broker = []
 
 [dependencies]

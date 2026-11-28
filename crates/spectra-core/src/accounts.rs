@@ -48,7 +48,7 @@ impl Spectra {
         Ok(Account {
             id,
             name: name.to_owned(),
-            broker: self.account_broker(id)?.map(broker_name),
+            broker: self.account_broker_id(id)?.map(broker_name),
         })
     }
 
@@ -71,13 +71,36 @@ impl Spectra {
 }
 
 impl Spectra {
-    /// The Broker Adapter id stored on the Account `id`, if it has one yet.
-    pub(crate) fn account_broker(&self, id: AccountId) -> Result<Option<String>> {
+    /// Checks, without writing, that a new Account could be named `name`:
+    /// by the rules of [`Spectra::create_account`], so the import flow can
+    /// tell the user before committing.
+    pub fn check_account_name(&self, name: &str) -> Result<()> {
+        check_new_account_name(&self.conn, name)
+    }
+
+    /// The Broker Adapter id (not the Broker's display name, see
+    /// [`broker_name`]) stored on the Account `id`, if it has one yet.
+    pub(crate) fn account_broker_id(&self, id: AccountId) -> Result<Option<String>> {
+        self.account_column(id, "broker")
+    }
+
+    /// The name of the Account `id`.
+    pub(crate) fn account_name(&self, id: AccountId) -> Result<String> {
+        self.account_column(id, "name")
+    }
+
+    fn account_column<T: rusqlite::types::FromSql>(
+        &self,
+        id: AccountId,
+        column: &str,
+    ) -> Result<T> {
         use rusqlite::OptionalExtension;
         self.conn
-            .query_row("SELECT broker FROM accounts WHERE id = ?1", [id.0], |row| {
-                row.get(0)
-            })
+            .query_row(
+                &format!("SELECT {column} FROM accounts WHERE id = ?1"),
+                [id.0],
+                |row| row.get(0),
+            )
             .optional()?
             .ok_or(Error::NotFound("Account"))
     }
@@ -101,15 +124,34 @@ pub(crate) fn insert_account(conn: &Connection, name: &str) -> Result<AccountId>
 /// Checks, without writing, that an Account named `name` could be created.
 pub(crate) fn check_new_account_name(conn: &Connection, name: &str) -> Result<()> {
     let name = account_name(name)?;
-    let taken: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM accounts WHERE name = ?1)",
-        [name],
-        |row| row.get(0),
-    )?;
-    if taken {
+    if name_taken(conn, name)? {
         return Err(taken_name(name));
     }
     Ok(())
+}
+
+/// `base` (e.g. a Broker's display name) if no Account has that name, else
+/// the first free of "`base` 2", "`base` 3", ...
+pub(crate) fn free_account_name(conn: &Connection, base: &str) -> Result<String> {
+    if !name_taken(conn, base)? {
+        return Ok(base.to_owned());
+    }
+    for n in 2.. {
+        let name = format!("{base} {n}");
+        if !name_taken(conn, &name)? {
+            return Ok(name);
+        }
+    }
+    unreachable!("some numbered name is free")
+}
+
+/// Whether an Account has `name`, ignoring case (the column's collation).
+fn name_taken(conn: &Connection, name: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM accounts WHERE name = ?1)",
+        [name],
+        |row| row.get(0),
+    )?)
 }
 
 fn account_name(name: &str) -> Result<&str> {

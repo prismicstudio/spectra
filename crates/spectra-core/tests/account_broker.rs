@@ -86,6 +86,7 @@ fn assert_broker_mismatch(result: spectra_core::Result<spectra_core::ImportRepor
         Err(Error::BrokerMismatch {
             account_broker,
             file_broker,
+            ..
         }) => {
             assert_eq!(account_broker, "DEGIRO");
             assert_eq!(file_broker, "Test Broker");
@@ -108,7 +109,7 @@ fn the_test_broker_export_imports_into_an_account_without_a_broker() {
     let (spectra, account) = workspace();
 
     let report = spectra
-        .commit_import(account.id, &file("export.txt", TEST_BROKER_EXPORT))
+        .commit_import(account.id, &test_broker_export())
         .unwrap();
 
     assert_eq!(report.broker, "Test Broker");
@@ -123,9 +124,7 @@ fn the_test_broker_export_imports_into_an_account_without_a_broker() {
 fn previewing_another_brokers_export_is_a_broker_mismatch() {
     let (spectra, account) = degiro_account();
 
-    assert_broker_mismatch(
-        spectra.preview_import(account.id, &file("export.txt", TEST_BROKER_EXPORT)),
-    );
+    assert_broker_mismatch(spectra.preview_import(account.id, &test_broker_export()));
 }
 
 #[test]
@@ -135,9 +134,7 @@ fn committing_another_brokers_export_is_a_broker_mismatch_and_writes_nothing() {
     let accounts = spectra.list_accounts().unwrap();
     let transactions = spectra.list_transactions(&every_type()).unwrap().len();
 
-    assert_broker_mismatch(
-        spectra.commit_import(account.id, &file("export.txt", TEST_BROKER_EXPORT)),
-    );
+    assert_broker_mismatch(spectra.commit_import(account.id, &test_broker_export()));
 
     assert_eq!(spectra.list_imports().unwrap(), imports);
     assert_eq!(spectra.list_accounts().unwrap(), accounts);
@@ -154,21 +151,21 @@ fn an_emptied_account_still_refuses_another_brokers_export() {
         spectra.delete_import(import.id).unwrap();
     }
 
-    assert_broker_mismatch(
-        spectra.commit_import(account.id, &file("export.txt", TEST_BROKER_EXPORT)),
-    );
+    assert_broker_mismatch(spectra.commit_import(account.id, &test_broker_export()));
     assert!(spectra.list_imports().unwrap().is_empty());
 }
 
 #[test]
-fn the_broker_mismatch_message_names_both_brokers() {
+fn the_broker_mismatch_message_names_the_account_and_both_brokers() {
     let (spectra, account) = degiro_account();
+    spectra.rename_account(account.id, "Main").unwrap();
 
     let error = spectra
-        .preview_import(account.id, &file("export.txt", TEST_BROKER_EXPORT))
+        .preview_import(account.id, &test_broker_export())
         .unwrap_err()
         .to_string();
 
     assert!(error.contains("DEGIRO"), "{error}");
     assert!(error.contains("Test Broker"), "{error}");
+    assert!(error.contains("Main"), "{error}");
 }
