@@ -17,7 +17,7 @@ export function ImportReportView({
   report,
   action,
   onAssign,
-  unclassifiedNote = "Review them under Transactions.",
+  unclassifiedNote = "You can assign their types under Transactions after the Import.",
   children,
 }: {
   title: ReactNode

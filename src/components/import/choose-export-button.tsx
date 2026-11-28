@@ -1,4 +1,3 @@
-import type { ReactNode } from "react"
 import { open } from "@tauri-apps/plugin-dialog"
 import { FileUpIcon } from "lucide-react"
 
@@ -8,11 +7,9 @@ import { Button } from "@/components/ui/button"
 export function ChooseExportButton({
   onChosen,
   disabled,
-  children = "Choose file…",
 }: {
   onChosen: (path: string) => void
   disabled?: boolean
-  children?: ReactNode
 }) {
   async function choose() {
     const path = await open({
@@ -27,7 +24,7 @@ export function ChooseExportButton({
   return (
     <Button onClick={() => void choose()} disabled={disabled}>
       <FileUpIcon />
-      {children}
+      Choose file…
     </Button>
   )
 }

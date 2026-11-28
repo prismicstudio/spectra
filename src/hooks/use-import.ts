@@ -1,8 +1,7 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 
-import type { Account } from "@/api/accounts"
+import { checkAccountName } from "@/api/accounts"
 import {
-  brokerMismatchMessage,
   cancelImportPreview,
   commitImport,
   previewImport,
@@ -11,11 +10,8 @@ import {
 import { setOverride } from "@/api/overrides"
 import type { OverrideType } from "@/components/type-picker"
 import {
-  accountNameProblem,
   importTarget,
-  NEW_ACCOUNT,
   overridesAllowed,
-  uniqueAccountName,
   type TargetChoice,
 } from "@/lib/import-target"
 import { CommandError } from "@/lib/ipc"
@@ -28,14 +24,14 @@ import { CommandError } from "@/lib/ipc"
  * Phases, in order of precedence: `busy`, `committed` (done), `report`
  * (previewing `file` into `target`), else picking a file (possibly with
  * `file` kept and `error` saying why it has no preview).
+ *
+ * A new Account's name is the core's business: the preview suggests one
+ * after the detected Broker, and the core checks the name the user types.
  */
 export function useImport({
-  accounts,
   initialTarget,
   onCommitted,
 }: {
-  /** The current Accounts: the picker's choices and the taken names. */
-  accounts: Account[]
   initialTarget: TargetChoice
   /** After a commit, e.g. to reload the Accounts or leave the flow. */
   onCommitted?: (report: ImportReport) => void | Promise<void>
@@ -45,65 +41,62 @@ export function useImport({
   const [report, setReport] = useState<ImportReport>()
   const [committed, setCommitted] = useState<ImportReport>()
   const [busy, setBusy] = useState<string>()
-  const [error, setError] = useState<string>()
+  const [error, setError] = useState<Error>()
   const [accountName, setAccountName] = useState("")
   const [nameEdited, setNameEdited] = useState(false)
+  const [nameProblem, setNameProblem] = useState<string>()
+  const nameCheck = useRef(0)
 
-  /** Runs `action`, showing its failure in terms of the target `choice`. */
-  async function run(
-    message: string,
-    action: () => Promise<void>,
-    choice: TargetChoice = target
-  ) {
+  /** An existing Account: it stores Overrides, and needs no name. */
+  const existingAccount = overridesAllowed(target)
+
+  async function run(message: string, action: () => Promise<void>) {
     setError(undefined)
     setBusy(message)
     try {
       await action()
     } catch (caught) {
-      setError(errorMessage(caught as Error, choice))
+      setError(caught as Error)
     } finally {
       setBusy(undefined)
     }
   }
 
-  function errorMessage(error: Error, choice: TargetChoice) {
-    const account = accounts.find((a) => a.id === choice)
-    if (error instanceof CommandError && error.brokers && account) {
-      return brokerMismatchMessage(account.name, error.brokers)
-    }
-    return error.message
-  }
-
   /**
-   * Previews `path` into `choice`; with `prefill`, names a new Account after
-   * the detected Broker.
+   * Previews `path` into `choice`; with `prefill`, takes the new Account's
+   * name the core suggests.
    */
   async function preview(choice: TargetChoice, path: string, prefill: boolean) {
     setReport(undefined)
-    // A new Account's name does not change the report, so before the user
-    // names it, preview with a free placeholder and prefill the name from
-    // the detected Broker. The commit checks the real name again.
-    const next = await previewImport(
-      importTarget(choice, uniqueAccountName("New Account", accounts)),
-      path
-    )
-    if (choice === NEW_ACCOUNT && prefill) {
-      setAccountName(uniqueAccountName(next.broker, accounts))
+    const next = await previewImport(importTarget(choice), path)
+    if (prefill && next.suggestedAccountName !== null) {
+      nameCheck.current++
+      setAccountName(next.suggestedAccountName)
+      setNameProblem(undefined)
     }
     setReport(next)
   }
 
+  /** Asks the core whether `name` can name the new Account. */
+  async function checkName(name: string) {
+    const check = ++nameCheck.current
+    let problem: string | undefined
+    try {
+      await checkAccountName(name)
+    } catch (caught) {
+      problem = (caught as Error).message
+    }
+    if (check === nameCheck.current) setNameProblem(problem)
+  }
+
   /** Drops Overrides set in the current preview (existing Accounts only). */
   async function dropPendingOverrides() {
-    if (report && target !== NEW_ACCOUNT) {
-      await cancelImportPreview(importTarget(target, ""))
+    if (report && existingAccount) {
+      await cancelImportPreview(importTarget(target))
     }
   }
 
-  const nameProblem =
-    target === NEW_ACCOUNT
-      ? accountNameProblem(accountName, accounts)
-      : undefined
+  const accountNameProblem = existingAccount ? undefined : nameProblem
 
   return {
     target,
@@ -113,31 +106,32 @@ export function useImport({
     committed,
     /** What is in progress, e.g. "Reading export…". */
     busy,
-    error,
-    /** The new Account's name, prefilled from the detected Broker. */
+    /** Why the last step failed, in the core's words. */
+    error: error?.message,
+    /** The file is another Broker's than the target Account's. */
+    brokerMismatch:
+      error instanceof CommandError && error.kind === "brokerMismatch",
+    /** The new Account's name, prefilled with the core's suggestion. */
     accountName,
-    accountNameProblem: nameProblem,
+    accountNameProblem,
     /** Overrides can be set in the preview (existing Accounts only). */
-    canAssign: overridesAllowed(target),
+    canAssign: existingAccount,
 
     setAccountName(name: string) {
       setAccountName(name)
       setNameEdited(true)
+      void checkName(name)
     },
 
     /** Switches the target, re-previewing the chosen file into it. */
     changeTarget(choice: TargetChoice) {
-      return run(
-        "Reading export…",
-        async () => {
-          await dropPendingOverrides()
-          setTarget(choice)
-          setReport(undefined)
-          setCommitted(undefined)
-          if (file) await preview(choice, file, !nameEdited)
-        },
-        choice
-      )
+      return run("Reading export…", async () => {
+        await dropPendingOverrides()
+        setTarget(choice)
+        setReport(undefined)
+        setCommitted(undefined)
+        if (file) await preview(choice, file, !nameEdited)
+      })
     },
 
     /** Previews the export at `path` into the current target. */
@@ -153,7 +147,7 @@ export function useImport({
 
     /** Sets an Override on an Unclassified Transaction's rows in the preview. */
     assign(fingerprints: string[], type: OverrideType) {
-      if (target === NEW_ACCOUNT || !file) return Promise.resolve()
+      if (!existingAccount || !file) return Promise.resolve()
       return run("Assigning type…", async () => {
         await setOverride(target, fingerprints, type)
         await preview(target, file, false)
@@ -162,7 +156,7 @@ export function useImport({
 
     /** Commits the previewed file; a new Account is created with it. */
     commit() {
-      if (!file || !report || nameProblem) return Promise.resolve()
+      if (!file || !report || accountNameProblem) return Promise.resolve()
       return run("Importing…", async () => {
         const done = await commitImport(importTarget(target, accountName), file)
         setCommitted(done)

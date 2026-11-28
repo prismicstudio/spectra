@@ -1,4 +1,4 @@
-import { BASE_CURRENCIES } from "@/api/settings"
+import { BASE_CURRENCIES, type Settings } from "@/api/settings"
 
 type BaseCurrency = (typeof BASE_CURRENCIES)[number]
 
@@ -97,4 +97,18 @@ export function baseCurrencyForLocales(
     if (currency) return currency
   }
   return FALLBACK
+}
+
+/**
+ * The Base Currency to preselect in onboarding: the stored one if the user
+ * has chosen it (e.g. they deleted their last Account), else the one for the
+ * system `locales`.
+ */
+export function initialBaseCurrency(
+  settings: Pick<Settings, "baseCurrency" | "baseCurrencyChosen"> | undefined,
+  locales: readonly string[]
+): string {
+  return settings?.baseCurrencyChosen
+    ? settings.baseCurrency
+    : baseCurrencyForLocales(locales)
 }

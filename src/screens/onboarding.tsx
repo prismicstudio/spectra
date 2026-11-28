@@ -1,14 +1,13 @@
-import { useState } from "react"
-import { ArchiveRestoreIcon, ArrowRightIcon, FileTextIcon } from "lucide-react"
+import { useEffect, useState } from "react"
+import { ArchiveRestoreIcon, ArrowRightIcon } from "lucide-react"
 import { useNavigate } from "react-router"
 
-import { BASE_CURRENCIES, setBaseCurrency } from "@/api/settings"
+import { BASE_CURRENCIES, getSettings, setBaseCurrency } from "@/api/settings"
 import { Wordmark } from "@/components/app-shell"
-import { ChooseExportButton } from "@/components/import/choose-export-button"
 import { ExportHelp } from "@/components/import/export-help"
-import { ImportReportView } from "@/components/import/import-report-view"
-import { NewAccountNameField } from "@/components/import/new-account-name-field"
-import { ErrorMessage, LoadingMessage } from "@/components/status-message"
+import { ImportFileRow } from "@/components/import/import-file-row"
+import { ImportPreview } from "@/components/import/import-preview"
+import { ErrorMessage } from "@/components/status-message"
 import { TitleBar } from "@/components/title-bar"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,10 +18,10 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { reloadAccounts } from "@/hooks/use-accounts"
-import { useImport } from "@/hooks/use-import"
+import { useImport, type ImportFlow } from "@/hooks/use-import"
 import { invalidate, refresh } from "@/hooks/use-market-data"
 import { NEW_ACCOUNT } from "@/lib/import-target"
-import { baseCurrencyForLocales } from "@/lib/locale-currency"
+import { initialBaseCurrency } from "@/lib/locale-currency"
 import { restoreFromBackup } from "@/lib/restore-backup"
 import { cn } from "@/lib/utils"
 
@@ -42,6 +41,15 @@ type Step = "welcome" | "import"
 export function Onboarding() {
   const [step, setStep] = useState<Step>("welcome")
   const navigate = useNavigate()
+  // There are no Accounts yet: the Import always creates one.
+  const flow = useImport({
+    initialTarget: NEW_ACCOUNT,
+    onCommitted: async () => {
+      await enterApp()
+      // The new Instruments have no prices yet.
+      void refresh(true)
+    },
+  })
 
   /**
    * Shows the Dashboard once the Account list (reloaded here) has Accounts;
@@ -61,19 +69,14 @@ export function Onboarding() {
       </TitleBar>
       <main className="flex min-h-0 flex-1 flex-col px-(--spacing(2)) pb-(--spacing(2))">
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border bg-background shadow-xs">
-          <StepIndicator step={step} />
+          <StepIndicator
+            current={step === "welcome" ? 0 : flow.report ? 2 : 1}
+          />
           <div className="flex-1">
             {step === "welcome" ? (
               <WelcomeStep onDone={() => setStep("import")} />
             ) : (
-              <FirstImportStep
-                onBack={() => setStep("welcome")}
-                onCommitted={async () => {
-                  await enterApp()
-                  // The new Instruments have no prices yet.
-                  void refresh(true)
-                }}
-              />
+              <FirstImportStep flow={flow} onBack={() => setStep("welcome")} />
             )}
           </div>
           <RestoreFooter onRestored={enterApp} />
@@ -85,8 +88,8 @@ export function Onboarding() {
 
 const STEPS = ["Welcome", "Choose export", "Preview", "Dashboard"] as const
 
-function StepIndicator({ step }: { step: Step }) {
-  const current = step === "welcome" ? 0 : 1
+/** The steps, `current` (an index of `STEPS`) highlighted. Committing leaves. */
+function StepIndicator({ current }: { current: number }) {
   return (
     <ol
       aria-label="Onboarding steps"
@@ -117,15 +120,31 @@ function StepIndicator({ step }: { step: Step }) {
   )
 }
 
-/** Welcome, and the Base Currency preselected from the system locale. */
+/**
+ * Welcome, and the Base Currency: the user's own if they chose one before
+ * (e.g. they deleted their last Account), else preselected from the system
+ * locale.
+ */
 function WelcomeStep({ onDone }: { onDone: () => void }) {
-  const [currency, setCurrency] = useState(() =>
-    baseCurrencyForLocales(navigator.languages ?? [navigator.language])
-  )
+  const [currency, setCurrency] = useState<string>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
 
+  useEffect(() => {
+    const locales = navigator.languages ?? [navigator.language]
+    let current = true
+    getSettings()
+      .catch(() => undefined)
+      .then((settings) => {
+        if (current) setCurrency(initialBaseCurrency(settings, locales))
+      })
+    return () => {
+      current = false
+    }
+  }, [])
+
   async function next() {
+    if (currency === undefined) return
     setPending(true)
     setError(undefined)
     try {
@@ -152,11 +171,11 @@ function WelcomeStep({ onDone }: { onDone: () => void }) {
         <span className="text-[13px] font-medium">Base Currency</span>
         <Select
           items={currencyItems}
-          value={currency}
+          value={currency ?? null}
           onValueChange={(value) => {
             if (value !== null) setCurrency(value)
           }}
-          disabled={pending}
+          disabled={pending || currency === undefined}
         >
           <SelectTrigger className="w-28" aria-label="Base Currency">
             <SelectValue />
@@ -175,7 +194,10 @@ function WelcomeStep({ onDone }: { onDone: () => void }) {
         </p>
       </div>
       <div className="mt-8">
-        <Button onClick={() => void next()} disabled={pending}>
+        <Button
+          onClick={() => void next()}
+          disabled={pending || currency === undefined}
+        >
           Continue
           <ArrowRightIcon />
         </Button>
@@ -187,20 +209,12 @@ function WelcomeStep({ onDone }: { onDone: () => void }) {
 
 /** Choose the export, preview it into a new Account named after its Broker, commit. */
 function FirstImportStep({
+  flow,
   onBack,
-  onCommitted,
 }: {
+  flow: ImportFlow
   onBack: () => void
-  onCommitted: () => Promise<void>
 }) {
-  // There are no Accounts yet: the Import always creates one.
-  const flow = useImport({
-    accounts: [],
-    initialTarget: NEW_ACCOUNT,
-    onCommitted,
-  })
-  const busy = flow.busy !== undefined
-
   return (
     <div className="grid xl:grid-cols-[minmax(0,1fr)_320px]">
       <div className="min-w-0">
@@ -212,60 +226,18 @@ function FirstImportStep({
             Choose the export file. You will see a preview and name the Account
             before anything is saved.
           </p>
-          <div className="mt-5 flex flex-wrap items-center gap-2">
-            <Button variant="ghost" onClick={onBack} disabled={busy}>
+          <ImportFileRow flow={flow}>
+            <Button
+              variant="ghost"
+              onClick={onBack}
+              disabled={flow.busy !== undefined}
+            >
               Back
             </Button>
-            <ChooseExportButton
-              onChosen={(path) => void flow.chooseFile(path)}
-              disabled={busy}
-            />
-            {flow.file && !flow.report && !busy ? (
-              <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
-                <FileTextIcon aria-hidden className="size-3.5" />
-                {fileName(flow.file)}
-              </span>
-            ) : null}
-            {busy ? (
-              <LoadingMessage className="ml-1">{flow.busy}</LoadingMessage>
-            ) : null}
-          </div>
-          {flow.error ? (
-            <ErrorMessage className="mt-3">{flow.error}</ErrorMessage>
-          ) : null}
+          </ImportFileRow>
         </section>
 
-        {flow.report ? (
-          <ImportReportView
-            title="Preview"
-            report={flow.report}
-            unclassifiedNote="You can assign their types under Transactions after the Import."
-            action={
-              <div className="flex gap-2">
-                <Button
-                  onClick={() => void flow.commit()}
-                  disabled={busy || flow.accountNameProblem !== undefined}
-                >
-                  Import {flow.report.newRows} new rows
-                </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => void flow.cancel()}
-                  disabled={busy}
-                >
-                  Cancel
-                </Button>
-              </div>
-            }
-          >
-            <NewAccountNameField
-              value={flow.accountName}
-              onChange={flow.setAccountName}
-              problem={flow.accountNameProblem}
-              disabled={busy}
-            />
-          </ImportReportView>
-        ) : null}
+        <ImportPreview flow={flow} />
       </div>
 
       <ExportHelp className="border-t px-sheet py-section-lg xl:border-t-0 xl:border-l" />
@@ -322,9 +294,4 @@ function RestoreFooter({
       {error ? <ErrorMessage>{error}</ErrorMessage> : null}
     </footer>
   )
-}
-
-/** The file name of `path`, on any platform. */
-function fileName(path: string) {
-  return path.split(/[\\/]/).pop() ?? path
 }

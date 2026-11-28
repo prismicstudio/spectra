@@ -11,29 +11,18 @@ const CommandErrorSchema = z.object({
     "internal",
   ]),
   message: z.string(),
-  /** Set for a Broker mismatch: the Account's and the export's Broker. */
-  brokers: z.object({ account: z.string(), file: z.string() }).optional(),
 })
 
 export type CommandErrorKind = z.infer<typeof CommandErrorSchema>["kind"]
-export type MismatchedBrokers = NonNullable<
-  z.infer<typeof CommandErrorSchema>["brokers"]
->
 
 /** A command rejected by the core, with a message fit to show the user. */
 export class CommandError extends Error {
   readonly kind: CommandErrorKind
-  readonly brokers: MismatchedBrokers | undefined
 
-  constructor(
-    kind: CommandErrorKind,
-    message: string,
-    brokers?: MismatchedBrokers
-  ) {
+  constructor(kind: CommandErrorKind, message: string) {
     super(message)
     this.name = "CommandError"
     this.kind = kind
-    this.brokers = brokers
   }
 }
 
@@ -41,8 +30,8 @@ export class CommandError extends Error {
 export function toCommandError(error: unknown): CommandError {
   const parsed = CommandErrorSchema.safeParse(error)
   if (parsed.success) {
-    const { kind, message, brokers } = parsed.data
-    return new CommandError(kind, message, brokers)
+    const { kind, message } = parsed.data
+    return new CommandError(kind, message)
   }
   return new CommandError("internal", String(error))
 }

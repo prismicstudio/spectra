@@ -20,6 +20,14 @@ export function listAccounts() {
   return command("list_accounts", z.array(AccountSchema))
 }
 
+/**
+ * Checks, without writing, that a new Account could be named `name`; rejects
+ * with the reason it cannot.
+ */
+export function checkAccountName(name: string) {
+  return command("check_account_name", z.null(), { name })
+}
+
 export function renameAccount(id: Account["id"], name: string) {
   return command("rename_account", AccountSchema, { id, name })
 }

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
-import { baseCurrencyForLocales } from "@/lib/locale-currency"
+import {
+  baseCurrencyForLocales,
+  initialBaseCurrency,
+} from "@/lib/locale-currency"
 
 describe("baseCurrencyForLocales", () => {
   test("is the currency of the locale's region", () => {
@@ -26,5 +29,27 @@ describe("baseCurrencyForLocales", () => {
     expect(baseCurrencyForLocales([])).toBe("EUR")
     expect(baseCurrencyForLocales(["ar-EG"])).toBe("EUR")
     expect(baseCurrencyForLocales(["not a locale!"])).toBe("EUR")
+  })
+})
+
+describe("initialBaseCurrency", () => {
+  test("is the stored Base Currency once the user has chosen one", () => {
+    expect(
+      initialBaseCurrency({ baseCurrency: "USD", baseCurrencyChosen: true }, [
+        "nl-NL",
+      ])
+    ).toBe("USD")
+  })
+
+  test("is the locale's currency while the Base Currency is the default", () => {
+    expect(
+      initialBaseCurrency({ baseCurrency: "EUR", baseCurrencyChosen: false }, [
+        "en-GB",
+      ])
+    ).toBe("GBP")
+  })
+
+  test("is the locale's currency when the settings are unknown", () => {
+    expect(initialBaseCurrency(undefined, ["en-GB"])).toBe("GBP")
   })
 })

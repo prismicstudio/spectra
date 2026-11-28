@@ -3,12 +3,14 @@ import { z } from "zod"
 import type { Account } from "@/api/accounts"
 import { MoneySchema } from "@/api/money"
 import { InstrumentRefSchema, TransactionTypeSchema } from "@/api/transactions"
-import { command, type MismatchedBrokers } from "@/lib/ipc"
+import { command } from "@/lib/ipc"
 
 export const ImportReportSchema = z.object({
   importId: z.number().int().nullable(),
   /** The Account the Import lands in; null while previewing into a new Account. */
   accountId: z.number().int().nullable(),
+  /** Previewing into a new Account: a free name after the detected Broker. */
+  suggestedAccountName: z.string().nullable(),
   broker: z.string(),
   exportKind: z.string(),
   fileName: z.string(),
@@ -57,20 +59,15 @@ export type ImportSummary = z.infer<typeof ImportSummarySchema>
 /** Mirrors `ImportTarget` in the core: where an Import goes. */
 export type ImportTarget =
   | { kind: "existing"; accountId: Account["id"] }
-  /** Created by the commit, together with its first Import. */
-  | { kind: "new"; name: string }
-
-/** Why an export from another Broker cannot go into the Account `accountName`. */
-export function brokerMismatchMessage(
-  accountName: string,
-  brokers: MismatchedBrokers
-): string {
-  return `This is a ${brokers.file} export, but ${accountName} is a ${brokers.account} Account. Choose a ${brokers.file} Account or New Account…, or a file exported from ${brokers.account}.`
-}
+  /**
+   * Created by the commit, together with its first Import. A preview needs
+   * no name (it suggests one); a commit does.
+   */
+  | { kind: "new"; name?: string }
 
 /**
  * What importing the file at `path` into `target` would do. Writes nothing;
- * a new Account's name is only checked.
+ * a new Account's name, if given, is only checked.
  */
 export function previewImport(target: ImportTarget, path: string) {
   return command("preview_import", ImportReportSchema, { target, path })

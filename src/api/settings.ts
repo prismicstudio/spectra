@@ -5,6 +5,8 @@ import { command } from "@/lib/ipc"
 /** Mirrors `spectra_core::Settings`. */
 export const SettingsSchema = z.object({
   baseCurrency: z.string(),
+  /** Whether the user chose the Base Currency, rather than it defaulting. */
+  baseCurrencyChosen: z.boolean(),
   offlineMode: z.boolean(),
 })
 
