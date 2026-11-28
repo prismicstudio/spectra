@@ -5,9 +5,16 @@ import { command } from "@/lib/ipc"
 export const AccountSchema = z.object({
   id: z.number().int(),
   name: z.string(),
+  /** Display name of the Broker, set by the first Import; null before it. */
+  broker: z.string().nullable(),
 })
 
 export type Account = z.infer<typeof AccountSchema>
+
+/** The Account's Broker, or that it has none yet. */
+export function accountBrokerLabel(account: Account): string {
+  return account.broker ?? "No Imports yet"
+}
 
 export function listAccounts() {
   return command("list_accounts", z.array(AccountSchema))

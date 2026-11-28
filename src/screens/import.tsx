@@ -10,6 +10,7 @@ import { Link } from "react-router"
 
 import type { Account } from "@/api/accounts"
 import {
+  brokerMismatchMessage,
   cancelImportPreview,
   commitImport,
   previewImport,
@@ -32,6 +33,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useAccounts } from "@/hooks/use-accounts"
+import { CommandError } from "@/lib/ipc"
 
 type Step =
   | { kind: "pick" }
@@ -79,9 +81,17 @@ function ImportFlow({ accounts }: { accounts: Account[] }) {
     try {
       setStep(await action())
     } catch (caught) {
-      setError((caught as Error).message)
+      setError(errorMessage(caught as Error))
       setStep(previous)
     }
+  }
+
+  function errorMessage(error: Error) {
+    const account = accounts.find((a) => a.id === accountId)
+    if (error instanceof CommandError && error.brokers && account) {
+      return brokerMismatchMessage(account.name, error.brokers)
+    }
+    return error.message
   }
 
   async function chooseFile() {
@@ -128,6 +138,11 @@ function ImportFlow({ accounts }: { accounts: Account[] }) {
                 {accounts.map((account) => (
                   <SelectItem key={account.id} value={account.id}>
                     {account.name}
+                    {account.broker ? (
+                      <span className="text-muted-foreground">
+                        {account.broker}
+                      </span>
+                    ) : null}
                   </SelectItem>
                 ))}
               </SelectContent>

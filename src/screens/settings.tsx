@@ -9,7 +9,7 @@ import {
   XIcon,
 } from "lucide-react"
 
-import type { Account } from "@/api/accounts"
+import { accountBrokerLabel, type Account } from "@/api/accounts"
 import {
   backupDatabase,
   databasePath,
@@ -26,6 +26,7 @@ import {
   SettingsSection,
 } from "@/components/settings-section"
 import { ErrorMessage } from "@/components/status-message"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAccounts } from "@/hooks/use-accounts"
@@ -147,8 +148,17 @@ function AccountRow({
         />
       ) : (
         <>
-          <span className="flex-1 truncate text-[13px] font-medium">
-            {account.name}
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            <span className="truncate text-[13px] font-medium">
+              {account.name}
+            </span>
+            {account.broker ? (
+              <Badge variant="secondary">{accountBrokerLabel(account)}</Badge>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                {accountBrokerLabel(account)}
+              </span>
+            )}
           </span>
           {error ? <ErrorMessage>{error}</ErrorMessage> : null}
           <Button

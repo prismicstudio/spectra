@@ -3,7 +3,7 @@ import { z } from "zod"
 import type { Account } from "@/api/accounts"
 import { MoneySchema } from "@/api/money"
 import { InstrumentRefSchema, TransactionTypeSchema } from "@/api/transactions"
-import { command } from "@/lib/ipc"
+import { command, type MismatchedBrokers } from "@/lib/ipc"
 
 export const ImportReportSchema = z.object({
   importId: z.number().int().nullable(),
@@ -51,6 +51,14 @@ export const ImportSummarySchema = z.object({
 })
 
 export type ImportSummary = z.infer<typeof ImportSummarySchema>
+
+/** Why an export from another Broker cannot go into the Account `accountName`. */
+export function brokerMismatchMessage(
+  accountName: string,
+  brokers: MismatchedBrokers
+): string {
+  return `This is a ${brokers.file} export, but ${accountName} is a ${brokers.account} Account. Choose a ${brokers.file} Account, or a file exported from ${brokers.account}.`
+}
 
 /** What importing the file at `path` would do. Writes nothing. */
 export function previewImport(accountId: Account["id"], path: string) {

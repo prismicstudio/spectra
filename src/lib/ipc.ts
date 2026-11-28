@@ -3,21 +3,48 @@ import { z } from "zod"
 
 /** Mirrors `CommandError` in `src-tauri/src/commands.rs`. */
 const CommandErrorSchema = z.object({
-  kind: z.enum(["invalid", "notFound", "conflict", "internal"]),
+  kind: z.enum([
+    "invalid",
+    "notFound",
+    "conflict",
+    "brokerMismatch",
+    "internal",
+  ]),
   message: z.string(),
+  /** Set for a Broker mismatch: the Account's and the export's Broker. */
+  brokers: z.object({ account: z.string(), file: z.string() }).optional(),
 })
 
 export type CommandErrorKind = z.infer<typeof CommandErrorSchema>["kind"]
+export type MismatchedBrokers = NonNullable<
+  z.infer<typeof CommandErrorSchema>["brokers"]
+>
 
 /** A command rejected by the core, with a message fit to show the user. */
 export class CommandError extends Error {
   readonly kind: CommandErrorKind
+  readonly brokers: MismatchedBrokers | undefined
 
-  constructor(kind: CommandErrorKind, message: string) {
+  constructor(
+    kind: CommandErrorKind,
+    message: string,
+    brokers?: MismatchedBrokers
+  ) {
     super(message)
     this.name = "CommandError"
     this.kind = kind
+    this.brokers = brokers
   }
+}
+
+/** The {@link CommandError} for whatever a Tauri command rejected with. */
+export function toCommandError(error: unknown): CommandError {
+  const parsed = CommandErrorSchema.safeParse(error)
+  if (parsed.success) {
+    const { kind, message, brokers } = parsed.data
+    return new CommandError(kind, message, brokers)
+  }
+  return new CommandError("internal", String(error))
 }
 
 /**
@@ -34,11 +61,7 @@ export async function command<S extends z.ZodType>(
   try {
     result = await invoke(name, args)
   } catch (error) {
-    const parsed = CommandErrorSchema.safeParse(error)
-    if (parsed.success) {
-      throw new CommandError(parsed.data.kind, parsed.data.message)
-    }
-    throw new CommandError("internal", String(error))
+    throw toCommandError(error)
   }
   return schema.parse(result)
 }
