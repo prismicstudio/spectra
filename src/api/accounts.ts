@@ -20,10 +20,6 @@ export function listAccounts() {
   return command("list_accounts", z.array(AccountSchema))
 }
 
-export function createAccount(name: string) {
-  return command("create_account", AccountSchema, { name })
-}
-
 export function renameAccount(id: Account["id"], name: string) {
   return command("rename_account", AccountSchema, { id, name })
 }

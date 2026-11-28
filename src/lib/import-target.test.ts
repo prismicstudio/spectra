@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import type { Account } from "@/api/accounts"
 import {
   accountNameProblem,
+  importFlowHref,
   importTarget,
   initialTargetChoice,
   NEW_ACCOUNT,
@@ -84,5 +85,20 @@ describe("accountNameProblem", () => {
     expect(accountNameProblem(" main ", [main])).toBe(
       "An Account named “main” already exists."
     )
+  })
+})
+
+describe("importFlowHref", () => {
+  test("opens the import flow on New Account… without an Account", () => {
+    expect(importFlowHref()).toBe("/import")
+  })
+
+  test("names the Account to preselect", () => {
+    expect(importFlowHref(2)).toBe("/import?account=2")
+  })
+
+  test("preselects that Account when the flow opens", () => {
+    const search = new URL(importFlowHref(2), "http://x").searchParams
+    expect(initialTargetChoice([main, degiro], search.get("account"))).toBe(2)
   })
 })

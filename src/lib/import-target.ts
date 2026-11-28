@@ -23,6 +23,14 @@ export function initialTargetChoice(
   return NEW_ACCOUNT
 }
 
+/**
+ * The import flow's location, with `accountId` preselected; without it the
+ * flow opens on "New Account…". Read back by `initialTargetChoice`.
+ */
+export function importFlowHref(accountId?: Account["id"]): string {
+  return accountId === undefined ? "/import" : `/import?account=${accountId}`
+}
+
 /** The core's import target for `choice`; `name` names a new Account. */
 export function importTarget(choice: TargetChoice, name: string): ImportTarget {
   return choice === NEW_ACCOUNT

@@ -1,7 +1,8 @@
-import { CheckCircle2Icon, FileTextIcon } from "lucide-react"
-import { Link, useSearchParams } from "react-router"
+import { FileTextIcon } from "lucide-react"
+import { useNavigate, useSearchParams } from "react-router"
 
 import type { Account } from "@/api/accounts"
+import type { ImportReport } from "@/api/imports"
 import { ChooseExportButton } from "@/components/import/choose-export-button"
 import { ExportHelp } from "@/components/import/export-help"
 import { ImportReportView } from "@/components/import/import-report-view"
@@ -12,14 +13,17 @@ import { Button } from "@/components/ui/button"
 import { useAccounts } from "@/hooks/use-accounts"
 import { useImport } from "@/hooks/use-import"
 import { initialTargetChoice, NEW_ACCOUNT } from "@/lib/import-target"
+import type { AccountsLocationState } from "./accounts"
 
 /**
  * Imports an export into an Account. `?account=<id>` preselects that
  * Account; without it (or with no Accounts) "New Account…" is preselected.
+ * After the commit it returns to the Accounts screen, which shows the Import.
  */
 export function ImportScreen() {
-  const { accounts, loadError, reload } = useAccounts()
+  const { accounts, loadError } = useAccounts()
   const [search] = useSearchParams()
+  const navigate = useNavigate()
 
   if (loadError) {
     return (
@@ -33,7 +37,10 @@ export function ImportScreen() {
     <ImportFlow
       accounts={accounts}
       initialTarget={initialTargetChoice(accounts, search.get("account"))}
-      onCommitted={reload}
+      onCommitted={(imported) => {
+        const state: AccountsLocationState = { imported }
+        void navigate("/accounts", { state })
+      }}
     />
   )
 }
@@ -45,14 +52,11 @@ function ImportFlow({
 }: {
   accounts: Account[]
   initialTarget: ReturnType<typeof initialTargetChoice>
-  onCommitted: () => Promise<void>
+  onCommitted: (report: ImportReport) => void
 }) {
   const flow = useImport({ accounts, initialTarget, onCommitted })
   const busy = flow.busy !== undefined
   const newAccount = flow.target === NEW_ACCOUNT
-  const importedInto = accounts.find(
-    (a) => a.id === flow.committed?.accountId
-  )?.name
 
   return (
     <div className="grid xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -125,27 +129,6 @@ function ImportFlow({
               />
             ) : null}
           </ImportReportView>
-        ) : null}
-
-        {flow.committed ? (
-          <ImportReportView
-            title={
-              <>
-                <CheckCircle2Icon
-                  aria-hidden
-                  className="size-4 text-positive"
-                />
-                Imported
-                {importedInto ? ` into ${importedInto}` : ""}
-              </>
-            }
-            report={flow.committed}
-            action={
-              <Button nativeButton={false} render={<Link to="/transactions" />}>
-                View Transactions
-              </Button>
-            }
-          />
         ) : null}
       </div>
 

@@ -2,15 +2,16 @@ import {
   ArrowLeftRightIcon,
   BriefcaseIcon,
   CoinsIcon,
-  FileUpIcon,
   LayoutDashboardIcon,
   SettingsIcon,
+  WalletCardsIcon,
 } from "lucide-react"
 
 import type { UiContribution } from "@/app/registry"
 import { PortfolioHeadline } from "@/components/dashboard/portfolio-headline"
 import { ReturnAndCapital } from "@/components/dashboard/return-capital"
 import { ValueChart } from "@/components/dashboard/value-chart"
+import { AccountsScreen } from "./accounts"
 import { DashboardScreen } from "./dashboard"
 import { DividendsScreen } from "./dividends"
 import { HoldingDetailScreen } from "./holding-detail"
@@ -36,6 +37,8 @@ export const coreUi: UiContribution = {
       component: TransactionsScreen,
     },
     { path: "dividends", title: "Dividends", component: DividendsScreen },
+    { path: "accounts", title: "Accounts", component: AccountsScreen },
+    // The import flow: opened from an Account or "Add Account", not the sidebar.
     { path: "import", title: "Import", component: ImportScreen },
     { path: "settings", title: "Settings", component: SettingsScreen },
   ],
@@ -69,9 +72,9 @@ export const coreUi: UiContribution = {
       order: 40,
     },
     {
-      path: "import",
-      title: "Import",
-      icon: FileUpIcon,
+      path: "accounts",
+      title: "Accounts",
+      icon: WalletCardsIcon,
       group: "main",
       order: 50,
     },

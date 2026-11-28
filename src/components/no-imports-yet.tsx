@@ -4,6 +4,7 @@ import { cn } from "cn"
 
 import { EmptyState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
+import { importFlowHref } from "@/lib/import-target"
 
 /** Shown wherever there is nothing to display until the first Import. */
 export function NoImportsYet() {
@@ -13,9 +14,9 @@ export function NoImportsYet() {
       title="Import your first broker export"
       description="Spectra builds your Holdings, Transactions and Dividends from your broker's export. Import one and your Portfolio appears here."
       action={
-        <Button nativeButton={false} render={<Link to="/import" />}>
+        <Button nativeButton={false} render={<Link to={importFlowHref()} />}>
           <FileUpIcon />
-          Go to Import
+          Import an export
         </Button>
       }
       footnote={

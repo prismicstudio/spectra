@@ -71,8 +71,3 @@ export function SettingRow({
     </div>
   )
 }
-
-/** Rows of things the user manages (Accounts, Imports), divided by hairlines. */
-export function ItemList({ children }: { children: ReactNode }) {
-  return <ul className="flex flex-col divide-y border-y">{children}</ul>
-}
