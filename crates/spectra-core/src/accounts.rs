@@ -1,5 +1,6 @@
 //! Accounts: one investor's account at one Broker.
 
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result, Spectra, adapter};
@@ -23,13 +24,10 @@ pub struct Account {
 impl Spectra {
     /// Creates an Account. Account names are trimmed, must not be blank and are unique ignoring case.
     pub fn create_account(&self, name: &str) -> Result<Account> {
-        let name = account_name(name)?;
-        self.conn
-            .execute("INSERT INTO accounts (name) VALUES (?1)", [name])
-            .map_err(|e| name_conflict(e, name))?;
+        let id = insert_account(&self.conn, name)?;
         Ok(Account {
-            id: AccountId(self.conn.last_insert_rowid()),
-            name: name.to_owned(),
+            id,
+            name: name.trim().to_owned(),
             broker: None,
         })
     }
@@ -91,6 +89,29 @@ pub(crate) fn broker_name(id: String) -> String {
     adapter::by_id(&id).map_or(id, |a| a.broker().to_owned())
 }
 
+/// Inserts an Account named `name` (by the rules of
+/// [`Spectra::create_account`]) on `conn`, which may be inside a transaction.
+pub(crate) fn insert_account(conn: &Connection, name: &str) -> Result<AccountId> {
+    let name = account_name(name)?;
+    conn.execute("INSERT INTO accounts (name) VALUES (?1)", [name])
+        .map_err(|e| name_conflict(e, name))?;
+    Ok(AccountId(conn.last_insert_rowid()))
+}
+
+/// Checks, without writing, that an Account named `name` could be created.
+pub(crate) fn check_new_account_name(conn: &Connection, name: &str) -> Result<()> {
+    let name = account_name(name)?;
+    let taken: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM accounts WHERE name = ?1)",
+        [name],
+        |row| row.get(0),
+    )?;
+    if taken {
+        return Err(taken_name(name));
+    }
+    Ok(())
+}
+
 fn account_name(name: &str) -> Result<&str> {
     let name = name.trim();
     if name.is_empty() {
@@ -101,8 +122,12 @@ fn account_name(name: &str) -> Result<&str> {
 
 fn name_conflict(error: rusqlite::Error, name: &str) -> Error {
     if error.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) {
-        Error::Conflict(format!("an Account named \"{name}\" already exists"))
+        taken_name(name)
     } else {
         error.into()
     }
+}
+
+fn taken_name(name: &str) -> Error {
+    Error::Conflict(format!("an Account named \"{name}\" already exists"))
 }

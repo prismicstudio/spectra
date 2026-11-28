@@ -14,7 +14,7 @@ use chrono::NaiveDate;
 use rusqlite::{Transaction as SqlTransaction, params};
 use serde::{Deserialize, Serialize};
 
-use crate::accounts::broker_name;
+use crate::accounts::{broker_name, check_new_account_name, insert_account};
 use crate::adapter::{self, AdapterRow, BrokerAdapter, Detection, ParsedRow};
 use crate::transactions;
 use crate::{
@@ -51,6 +51,40 @@ impl ImportFile {
     }
 }
 
+/// Where an Import goes: an existing Account, or a new Account that the
+/// commit creates together with its first Import.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ImportTarget {
+    Existing {
+        account_id: AccountId,
+    },
+    /// Named by the user; previewing only checks the name is free.
+    New {
+        name: String,
+    },
+}
+
+impl From<AccountId> for ImportTarget {
+    fn from(account_id: AccountId) -> Self {
+        Self::Existing { account_id }
+    }
+}
+
+impl ImportTarget {
+    /// The existing Account, if the target is one.
+    pub fn account(&self) -> Option<AccountId> {
+        match self {
+            Self::Existing { account_id } => Some(*account_id),
+            Self::New { .. } => None,
+        }
+    }
+}
+
 /// Identifier of an Import.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -63,6 +97,9 @@ pub struct ImportId(pub i64);
 pub struct ImportReport {
     /// Set once committed.
     pub import_id: Option<ImportId>,
+    /// The Account the Import lands in; `None` while previewing into a new
+    /// Account, which only the commit creates.
+    pub account_id: Option<AccountId>,
     pub broker: String,
     pub export_kind: String,
     pub file_name: String,
@@ -181,17 +218,33 @@ struct Plan {
 const DERIVATION_RULES: &str = "derivation_rules";
 
 impl Spectra {
-    /// Reports what importing `file` into `account` would do. Writes nothing.
-    pub fn preview_import(&self, account: AccountId, file: &ImportFile) -> Result<ImportReport> {
-        let plan = self.plan_import(account, file)?;
-        Ok(report(&plan, file, None))
+    /// Reports what importing `file` into `target` would do. Writes nothing:
+    /// a new Account's name is only checked (non-blank, not taken).
+    pub fn preview_import(
+        &self,
+        target: impl Into<ImportTarget>,
+        file: &ImportFile,
+    ) -> Result<ImportReport> {
+        let target = target.into();
+        let plan = self.plan_import(&target, file)?;
+        Ok(report(&plan, file, target.account(), None))
     }
 
-    /// Imports `file` into `account`: stores its new Raw Rows and re-derives
-    /// the Account's Transactions, all or nothing.
-    pub fn commit_import(&self, account: AccountId, file: &ImportFile) -> Result<ImportReport> {
-        let plan = self.plan_import(account, file)?;
+    /// Imports `file` into `target`: stores its new Raw Rows and re-derives
+    /// the Account's Transactions, all or nothing. A new Account is created,
+    /// with its Broker, in the same SQLite transaction.
+    pub fn commit_import(
+        &self,
+        target: impl Into<ImportTarget>,
+        file: &ImportFile,
+    ) -> Result<ImportReport> {
+        let target = target.into();
+        let plan = self.plan_import(&target, file)?;
         let tx = self.conn.unchecked_transaction()?;
+        let account = match &target {
+            ImportTarget::Existing { account_id } => *account_id,
+            ImportTarget::New { name } => insert_account(&tx, name)?,
+        };
         tx.execute(
             "INSERT INTO imports (account_id, adapter, export_kind, file_name) VALUES (?1, ?2, ?3, ?4)",
             params![account.0, plan.adapter.id(), plan.export_kind, file.name],
@@ -241,7 +294,7 @@ impl Spectra {
             .collect();
         transactions::replace_transactions(&tx, account, &resolved)?;
         tx.commit()?;
-        Ok(report(&plan, file, Some(import)))
+        Ok(report(&plan, file, Some(account), Some(import)))
     }
 
     /// All Imports, newest first.
@@ -327,8 +380,18 @@ impl Spectra {
         Ok(rows)
     }
 
-    fn plan_import(&self, account: AccountId, file: &ImportFile) -> Result<Plan> {
-        let account_broker = self.account_broker(account)?;
+    fn plan_import(&self, target: &ImportTarget, file: &ImportFile) -> Result<Plan> {
+        let account = match target {
+            ImportTarget::Existing { account_id } => Some(*account_id),
+            ImportTarget::New { name } => {
+                check_new_account_name(&self.conn, name)?;
+                None
+            }
+        };
+        let account_broker = match account {
+            Some(account) => self.account_broker(account)?,
+            None => None,
+        };
         let (adapter, _) = detect(file)?;
         if let Some(account_broker) = account_broker
             && account_broker != adapter.id()
@@ -341,7 +404,10 @@ impl Spectra {
         let parsed = adapter.parse(file)?;
         let fingerprints = fingerprint::fingerprints(adapter.id(), &parsed.rows);
 
-        let stored = self.stored_rows(account)?;
+        let stored = match account {
+            Some(account) => self.stored_rows(account)?,
+            None => Vec::new(),
+        };
         let by_fingerprint: HashMap<&str, RawRowId> = stored
             .iter()
             .map(|row| (row.fingerprint.as_str(), row.id))
@@ -351,7 +417,10 @@ impl Spectra {
             .map(|f| by_fingerprint.get(f.as_str()).copied())
             .collect();
 
-        let overrides = self.overrides(account)?;
+        let overrides = match account {
+            Some(account) => self.overrides(account)?,
+            None => HashMap::new(),
+        };
         let mut rows = account_rows(&stored);
         for (i, row) in parsed.rows.iter().enumerate() {
             if duplicate_of[i].is_none() {
@@ -543,7 +612,12 @@ fn detect(file: &ImportFile) -> Result<(&'static dyn BrokerAdapter, &'static str
     )))
 }
 
-fn report(plan: &Plan, file: &ImportFile, import_id: Option<ImportId>) -> ImportReport {
+fn report(
+    plan: &Plan,
+    file: &ImportFile,
+    account_id: Option<AccountId>,
+    import_id: Option<ImportId>,
+) -> ImportReport {
     let duplicated: HashSet<RawRowId> = plan.duplicate_of.iter().flatten().copied().collect();
     let mut type_of = HashMap::new();
     let mut file_transactions = Vec::new();
@@ -571,6 +645,7 @@ fn report(plan: &Plan, file: &ImportFile, import_id: Option<ImportId>) -> Import
 
     ImportReport {
         import_id,
+        account_id,
         broker: plan.adapter.broker().to_owned(),
         export_kind: plan.export_kind.to_owned(),
         file_name: file.name.clone(),

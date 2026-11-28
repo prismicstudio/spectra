@@ -43,8 +43,8 @@ pub use extension::Extension;
 pub use holding_detail::{HoldingDetail, HoldingDetailQuery, HoldingDividend};
 pub use holdings::{Holding, HoldingCost, HoldingQuery};
 pub use import::{
-    ImportFile, ImportId, ImportReport, ImportSummary, RawRow, ReportRow, ReportTransaction,
-    TypeCount,
+    ImportFile, ImportId, ImportReport, ImportSummary, ImportTarget, RawRow, ReportRow,
+    ReportTransaction, TypeCount,
 };
 pub use money::{Currency, Money};
 pub use portfolio::{

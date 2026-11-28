@@ -11,8 +11,8 @@ use spectra_core::market::{
 use spectra_core::{
     Account, AccountId, Allocation, AllocationQuery, Currency, DividendQuery, DividendSummary,
     Holding, HoldingDetail, HoldingDetailQuery, HoldingQuery, ImportFile, ImportId, ImportReport,
-    ImportSummary, PortfolioQuery, PortfolioSummary, RawRow, RawRowId, Settings, Spectra,
-    Transaction, TransactionQuery, TransactionType, ValueHistory,
+    ImportSummary, ImportTarget, PortfolioQuery, PortfolioSummary, RawRow, RawRowId, Settings,
+    Spectra, Transaction, TransactionQuery, TransactionType, ValueHistory,
 };
 use tauri::State;
 
@@ -162,24 +162,24 @@ pub fn rename_account(
 #[tauri::command]
 pub fn preview_import(
     core: State<'_, Core>,
-    account_id: AccountId,
+    target: ImportTarget,
     path: PathBuf,
 ) -> CommandResult<ImportReport> {
-    core.with(|s| s.preview_import(account_id, &ImportFile::read(&path)?))
+    core.with(|s| s.preview_import(target, &ImportFile::read(&path)?))
 }
 
 #[tauri::command]
 pub fn commit_import(
     core: State<'_, Core>,
-    account_id: AccountId,
+    target: ImportTarget,
     path: PathBuf,
 ) -> CommandResult<ImportReport> {
-    core.with(|s| s.commit_import(account_id, &ImportFile::read(&path)?))
+    core.with(|s| s.commit_import(target, &ImportFile::read(&path)?))
 }
 
 #[tauri::command]
-pub fn cancel_import_preview(core: State<'_, Core>, account_id: AccountId) -> CommandResult<()> {
-    core.with(|s| s.cancel_import_preview(account_id))
+pub fn cancel_import_preview(core: State<'_, Core>, target: ImportTarget) -> CommandResult<()> {
+    core.with(|s| s.cancel_import_preview(target))
 }
 
 #[tauri::command]
