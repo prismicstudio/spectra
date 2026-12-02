@@ -199,7 +199,10 @@ impl Spectra {
                 .optional()?;
             let mut statement = self.conn.prepare_cached(
                 "SELECT l.id, l.exchange, l.ticker, l.currency,
-                        (SELECT MAX(date) FROM prices p WHERE p.listing_id = l.id)
+                        (SELECT MAX(date) FROM prices p WHERE p.listing_id = l.id),
+                        MIN(COALESCE(l.closes_from, '9999-12-31'),
+                            COALESCE((SELECT MIN(date) FROM prices p WHERE p.listing_id = l.id),
+                                     '9999-12-31'))
                  FROM listings l WHERE l.isin = ?1",
             )?;
             let listings = statement
@@ -212,6 +215,7 @@ impl Spectra {
                             .get::<_, Option<String>>(3)?
                             .and_then(|c| Currency::new(&c).ok()),
                         last_price: r.get::<_, Option<String>>(4)?.and_then(|d| d.parse().ok()),
+                        covered_from: r.get::<_, String>(5)?.parse().ok(),
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -282,6 +286,11 @@ impl Spectra {
                         &series,
                         (source, split_adjusted),
                         &price.fetched_at,
+                    )?;
+                    tx.execute(
+                        "UPDATE listings SET closes_from = MIN(COALESCE(closes_from, ?2), ?2)
+                         WHERE id = ?1",
+                        params![id, price.from.to_string()],
                     )?;
                 }
                 Err(message) => {
@@ -377,6 +386,9 @@ struct Cand {
     ticker: String,
     currency: Option<Currency>,
     last_price: Option<NaiveDate>,
+    /// The earliest day its stored closes are complete from: the earliest
+    /// `from` fetched (see `listings.closes_from`) or stored close.
+    covered_from: Option<NaiveDate>,
 }
 
 impl Candidate for Cand {
@@ -424,6 +436,8 @@ struct Resolution {
 }
 
 struct PriceFetch {
+    /// The first day asked for.
+    from: NaiveDate,
     isin: String,
     listing: ListingRef,
     fetched_at: String,
@@ -497,6 +511,7 @@ impl Plan {
                         ticker: l.ticker,
                         currency: l.currency,
                         last_price: None,
+                        covered_from: None,
                     }),
                 }
             }
@@ -519,38 +534,35 @@ impl Plan {
                 continue;
             }
             let listing = &candidates[i];
-            let from = listing
-                .last_price
-                .map_or(planned.first_trade, |d| d + chrono::Days::new(1));
             let to = planned.held_until.map_or(self.today, |d| d.min(self.today));
-            if from > to {
-                continue;
-            }
             let reference = ListingRef {
                 exchange: listing.exchange.clone(),
                 ticker: listing.ticker.clone(),
             };
-            let result = providers
-                .prices
-                .first(|p| {
-                    p.daily_closes(&reference, from, to)
-                        .map(|series| (series, p.split_adjusted()))
-                })
-                .map_err(|errors| {
-                    let (source, message) = describe(&errors);
-                    fetched.failures.push(RefreshFailure {
-                        subject: format!("{} ({})", reference.ticker, reference.exchange),
-                        source,
-                        message: message.clone(),
+            for (from, to) in missing_ranges(listing, planned.first_trade, to) {
+                let result = providers
+                    .prices
+                    .first(|p| {
+                        p.daily_closes(&reference, from, to)
+                            .map(|series| (series, p.split_adjusted()))
+                    })
+                    .map_err(|errors| {
+                        let (source, message) = describe(&errors);
+                        fetched.failures.push(RefreshFailure {
+                            subject: format!("{} ({})", reference.ticker, reference.exchange),
+                            source,
+                            message: message.clone(),
+                        });
+                        message
                     });
-                    message
+                fetched.prices.push(PriceFetch {
+                    from,
+                    isin: planned.isin.clone(),
+                    listing: reference.clone(),
+                    fetched_at: now_utc(),
+                    result,
                 });
-            fetched.prices.push(PriceFetch {
-                isin: planned.isin,
-                listing: reference,
-                fetched_at: now_utc(),
-                result,
-            });
+            }
         }
         fetched.disabled_sources = providers
             .resolvers
@@ -561,6 +573,25 @@ impl Plan {
             .collect();
         fetched
     }
+}
+
+/// The date ranges of `listing`'s closes to fetch for a Holding held from
+/// `first_trade` up to `to`: after its latest stored close, and before the
+/// day its closes are covered from, as an Import may add Trades older than
+/// the closes stored so far (e.g. of another Account).
+fn missing_ranges(
+    listing: &Cand,
+    first_trade: NaiveDate,
+    to: NaiveDate,
+) -> Vec<(NaiveDate, NaiveDate)> {
+    let ranges = match (listing.covered_from, listing.last_price) {
+        (Some(covered), Some(last)) => vec![
+            (first_trade, to.min(covered - chrono::Days::new(1))),
+            (first_trade.max(last + chrono::Days::new(1)), to),
+        ],
+        _ => vec![(first_trade, to)],
+    };
+    ranges.into_iter().filter(|(from, to)| from <= to).collect()
 }
 
 /// The last day `isin` went from held to not held (Portfolio-wide).

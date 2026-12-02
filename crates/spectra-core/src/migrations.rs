@@ -66,6 +66,11 @@ pub const CORE: &[Migration] = &[
         name: "account_broker",
         sql: include_str!("../migrations/0009_account_broker.sql"),
     },
+    Migration {
+        version: 10,
+        name: "listing_closes_from",
+        sql: include_str!("../migrations/0010_listing_closes_from.sql"),
+    },
 ];
 
 /// Applies every migration of `namespace` that has not been applied yet.

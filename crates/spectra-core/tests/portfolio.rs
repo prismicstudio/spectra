@@ -419,6 +419,71 @@ fn a_since_sold_holding_is_valued_on_every_day_it_was_held() {
 }
 
 #[test]
+fn an_import_older_than_the_stored_closes_leaves_no_gap_in_the_value_history() {
+    let w = world();
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            cash("05-11-2026", "iDEAL Deposit", "1000,00"),
+            order(
+                "05-11-2026",
+                1,
+                &acme(),
+                "Koop 10 @ 45,5 EUR",
+                "EUR",
+                "-455,00",
+            ),
+        ],
+    );
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-05"), "46");
+    refresh(&w.spectra, "2026-11-06");
+    // Another Account held ACME before the stored closes.
+    let other = w.spectra.create_account("DEGIRO 2").unwrap().id;
+    import(
+        &w.spectra,
+        other,
+        &[
+            cash("02-11-2026", "iDEAL Deposit", "500,00"),
+            order(
+                "02-11-2026",
+                2,
+                &acme(),
+                "Koop 5 @ 40 EUR",
+                "EUR",
+                "-200,00",
+            ),
+        ],
+    );
+    for (day, close) in [("02", "40"), ("03", "41")] {
+        w.prices
+            .close("NA", "ACME", "EUR", date(&format!("2026-11-{day}")), close);
+    }
+    refresh(&w.spectra, "2026-11-06");
+
+    let history = w.spectra.value_history(&query("2026-11-06")).unwrap();
+    let values: Vec<_> = history
+        .points
+        .iter()
+        .map(|p| (p.date.to_string(), p.value))
+        .collect();
+    let row = |d: &str, v: &str| (format!("2026-11-{d}"), Some(eur(v)));
+    assert_eq!(
+        values,
+        [
+            // 299 EUR cash + 5 ACME.
+            row("02", "499"),
+            row("03", "504"),
+            row("04", "504"),
+            // 843 EUR cash + 15 ACME.
+            row("05", "1533"),
+            row("06", "1533"),
+        ]
+    );
+}
+
+#[test]
 fn before_an_isin_change_the_holding_is_valued_at_its_new_instruments_closes() {
     const NEWCO: &str = "NL0000000057";
     let w = world();
