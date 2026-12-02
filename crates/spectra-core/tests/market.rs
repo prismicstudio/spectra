@@ -515,9 +515,8 @@ fn prices_fall_back_to_the_next_provider_and_a_rejected_key_disables_one() {
     assert_eq!(fallback.calls().len(), 2);
 }
 
-#[test]
-fn closed_holdings_are_not_priced() {
-    let w = world();
+/// ACME bought on 2026-11-02 and fully sold on 2026-11-10.
+fn sell_all_acme(w: &World) {
     import(
         &w.spectra,
         w.account,
@@ -540,8 +539,64 @@ fn closed_holdings_are_not_priced() {
             ),
         ],
     );
+}
+
+#[test]
+fn a_closed_holding_is_priced_only_over_the_days_it_was_held() {
+    let w = world();
+    sell_all_acme(&w);
+    for (day, close) in [
+        ("2026-11-09", "46"),
+        ("2026-11-10", "47"),
+        ("2026-11-11", "48"),
+    ] {
+        w.prices.close("NA", "ACME", "EUR", date(day), close);
+    }
+    let report = refresh(&w.spectra, "2026-11-26", false);
+    let calls = w.prices.calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        (calls[0].1, calls[0].2),
+        (date("2026-11-02"), date("2026-11-10"))
+    );
+    assert_eq!(report.prices_added, 2);
+    let all = w
+        .spectra
+        .list_holdings(&HoldingQuery {
+            account: None,
+            include_closed: true,
+        })
+        .unwrap();
+    assert!(all[0].closed && all[0].valuation.is_none());
+}
+
+#[test]
+fn a_closed_holding_priced_up_to_its_close_is_not_fetched_again() {
+    let w = world();
+    sell_all_acme(&w);
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-10"), "47");
     refresh(&w.spectra, "2026-11-26", false);
-    assert!(w.prices.calls().is_empty());
+    refresh(&w.spectra, "2026-11-27", false);
+    refresh(&w.spectra, "2026-11-28", true);
+    assert_eq!(w.prices.calls().len(), 1);
+}
+
+#[test]
+fn a_closed_holding_resumes_after_its_last_close_up_to_its_close_date() {
+    let w = world();
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-05"), "46");
+    refresh(&w.spectra, "2026-11-06", false); // still open
+    sell_all_acme(&w);
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-10"), "47");
+    refresh(&w.spectra, "2026-11-26", false);
+    let calls = w.prices.calls();
+    assert_eq!(
+        (calls[1].1, calls[1].2),
+        (date("2026-11-06"), date("2026-11-10"))
+    );
 }
 
 #[test]

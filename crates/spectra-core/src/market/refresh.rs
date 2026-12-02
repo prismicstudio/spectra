@@ -1,6 +1,7 @@
 //! Market-data refresh: resolve new ISINs to Listings, choose each
-//! Instrument's Listing, fetch the missing daily closes of open Holdings
-//! and the missing FX reference rates. Runs in three phases so the network
+//! Instrument's Listing, fetch the missing daily closes of each Holding
+//! over the days it was held (up to today while open) and the missing FX
+//! reference rates. Runs in three phases so the network
 //! part needs no database: [`Plan`] (read) → [`Plan::fetch`] (providers
 //! only) → `apply` (write). [`Plan::fetch`] is the only place providers are
 //! called, and Offline Mode yields a plan that fetches nothing.
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::fx::{FxPlan, store_rates};
 use super::listings::{Candidate, choose};
 use super::{FxRate, ListingCandidate, ListingRef, PriceSeries, ProviderError, Providers, now_utc};
+use crate::holdings::{Timeline, ToBase};
 use crate::{Currency, HoldingQuery, Result, Spectra, TransactionQuery, TransactionType};
 
 const REFRESHED_ON: &str = "prices_refreshed_on";
@@ -169,6 +171,14 @@ impl Spectra {
             account: None,
             include_closed: true,
         })?;
+        let rates = self.fx_rates()?;
+        let (timeline, _) = self.quantity_timeline(
+            None,
+            &ToBase {
+                currency: self.base_currency()?,
+                rates: &rates,
+            },
+        )?;
 
         for holding in holdings {
             let isin = holding.instrument.isin;
@@ -205,8 +215,13 @@ impl Spectra {
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
+            // A closed Holding needs closes only up to the day it was sold
+            // out, for the value history of the days it was held.
+            let held_until = holding
+                .closed
+                .then(|| closed_on(&timeline, &isin).unwrap_or(first_trade));
             plan.instruments.push(Planned {
-                open: !holding.closed,
+                held_until,
                 isin,
                 trade_currency: holding.trading.map(|t| t.average_cost.currency),
                 first_trade,
@@ -380,7 +395,8 @@ struct Planned {
     isin: String,
     trade_currency: Option<Currency>,
     first_trade: NaiveDate,
-    open: bool,
+    /// The day a closed Holding went to zero; `None` while open.
+    held_until: Option<NaiveDate>,
     resolved: bool,
     override_id: Option<i64>,
     listings: Vec<Cand>,
@@ -496,7 +512,7 @@ impl Plan {
                 .override_id
                 .and_then(|id| candidates.iter().position(|c| c.id == Some(id)))
                 .or(automatic);
-            let (Some(i), true) = (effective, planned.open) else {
+            let Some(i) = effective else {
                 continue;
             };
             if providers.prices.is_empty() {
@@ -506,7 +522,8 @@ impl Plan {
             let from = listing
                 .last_price
                 .map_or(planned.first_trade, |d| d + chrono::Days::new(1));
-            if from > self.today {
+            let to = planned.held_until.map_or(self.today, |d| d.min(self.today));
+            if from > to {
                 continue;
             }
             let reference = ListingRef {
@@ -516,7 +533,7 @@ impl Plan {
             let result = providers
                 .prices
                 .first(|p| {
-                    p.daily_closes(&reference, from, self.today)
+                    p.daily_closes(&reference, from, to)
                         .map(|series| (series, p.split_adjusted()))
                 })
                 .map_err(|errors| {
@@ -544,6 +561,20 @@ impl Plan {
             .collect();
         fetched
     }
+}
+
+/// The last day `isin` went from held to not held (Portfolio-wide).
+fn closed_on(timeline: &Timeline, isin: &str) -> Option<NaiveDate> {
+    let mut held = false;
+    let mut closed = None;
+    for (day, quantities) in timeline {
+        let now = quantities.contains_key(isin);
+        if held && !now {
+            closed = Some(*day);
+        }
+        held = now;
+    }
+    closed
 }
 
 /// Resolves the plan's unresolved ISINs through the resolver chain; each

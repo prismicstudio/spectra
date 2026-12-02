@@ -362,6 +362,63 @@ fn value_history_reconstructs_each_day_with_carried_closes_and_daily_rates() {
 }
 
 #[test]
+fn a_since_sold_holding_is_valued_on_every_day_it_was_held() {
+    let w = world();
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            cash("02-11-2026", "iDEAL Deposit", "1000,00"),
+            order(
+                "03-11-2026",
+                1,
+                &acme(),
+                "Koop 10 @ 45,5 EUR",
+                "EUR",
+                "-455,00",
+            ),
+            order(
+                "06-11-2026",
+                2,
+                &acme(),
+                "Verkoop 10 @ 47 EUR",
+                "EUR",
+                "470,00",
+            ),
+        ],
+    );
+    for (day, close) in [("03", "45"), ("04", "46"), ("06", "47"), ("09", "50")] {
+        w.prices
+            .close("NA", "ACME", "EUR", date(&format!("2026-11-{day}")), close);
+    }
+    refresh(&w.spectra, "2026-11-09");
+
+    let history = w.spectra.value_history(&query("2026-11-09")).unwrap();
+    let values: Vec<_> = history
+        .points
+        .iter()
+        .map(|p| (p.date.to_string(), p.value))
+        .collect();
+    let row = |d: &str, v: &str| (format!("2026-11-{d}"), Some(eur(v)));
+    assert_eq!(
+        values,
+        [
+            row("02", "1000"),
+            // 544 EUR cash + 10 ACME.
+            row("03", "994"),
+            row("04", "1004"),
+            // Carried over the day without a close.
+            row("05", "1004"),
+            // Sold: cash only.
+            row("06", "1013"),
+            row("07", "1013"),
+            row("08", "1013"),
+            row("09", "1013"),
+        ]
+    );
+}
+
+#[test]
 fn before_an_isin_change_the_holding_is_valued_at_its_new_instruments_closes() {
     const NEWCO: &str = "NL0000000057";
     let w = world();
