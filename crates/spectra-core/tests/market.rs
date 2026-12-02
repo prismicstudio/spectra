@@ -583,6 +583,38 @@ fn a_closed_holding_priced_up_to_its_close_is_not_fetched_again() {
 }
 
 #[test]
+fn a_closed_holding_without_a_close_on_its_close_date_is_not_fetched_again() {
+    let w = world();
+    sell_all_acme(&w);
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-06"), "46");
+    refresh(&w.spectra, "2026-11-26", false);
+    refresh(&w.spectra, "2026-11-27", false);
+    refresh(&w.spectra, "2026-11-28", true);
+    assert_eq!(w.prices.calls().len(), 1);
+}
+
+#[test]
+fn a_closed_holding_sold_today_is_fetched_again_once_its_close_date_is_over() {
+    let w = world();
+    sell_all_acme(&w);
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-05"), "46");
+    // Sold out today: today's close may not be published yet.
+    refresh(&w.spectra, "2026-11-10", false);
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-10"), "47");
+    refresh(&w.spectra, "2026-11-11", false);
+    refresh(&w.spectra, "2026-11-12", false);
+    let calls = w.prices.calls();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(
+        (calls[1].1, calls[1].2),
+        (date("2026-11-10"), date("2026-11-10"))
+    );
+}
+
+#[test]
 fn a_closed_holding_resumes_after_its_last_close_up_to_its_close_date() {
     let w = world();
     w.prices
@@ -835,12 +867,11 @@ fn a_closed_holding_gets_the_days_it_was_held_before_its_stored_closes() {
             .map(|(_, from, to)| (*from, *to))
             .collect::<Vec<_>>()
     };
+    // Up to 2026-11-25 was already asked on 2026-11-26, without closes on
+    // 2026-11-24 and 2026-11-25.
     assert_eq!(
         globex_ranges(&w.prices.calls()[before..]),
-        [
-            (date("2026-11-02"), date("2026-11-19")),
-            (date("2026-11-24"), date("2026-11-25")),
-        ]
+        [(date("2026-11-02"), date("2026-11-19"))]
     );
     let after = w.prices.calls().len();
     refresh(&w.spectra, "2026-11-28", true);

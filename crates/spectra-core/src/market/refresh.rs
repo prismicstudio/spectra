@@ -202,7 +202,9 @@ impl Spectra {
                         (SELECT MAX(date) FROM prices p WHERE p.listing_id = l.id),
                         MIN(COALESCE(l.closes_from, '9999-12-31'),
                             COALESCE((SELECT MIN(date) FROM prices p WHERE p.listing_id = l.id),
-                                     '9999-12-31'))
+                                     '9999-12-31')),
+                        MAX(COALESCE(l.closes_to, ''),
+                            COALESCE((SELECT MAX(date) FROM prices p WHERE p.listing_id = l.id), ''))
                  FROM listings l WHERE l.isin = ?1",
             )?;
             let listings = statement
@@ -216,6 +218,7 @@ impl Spectra {
                             .and_then(|c| Currency::new(&c).ok()),
                         last_price: r.get::<_, Option<String>>(4)?.and_then(|d| d.parse().ok()),
                         covered_from: r.get::<_, String>(5)?.parse().ok(),
+                        covered_to: r.get::<_, String>(6)?.parse().ok(),
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -292,6 +295,16 @@ impl Spectra {
                          WHERE id = ?1",
                         params![id, price.from.to_string()],
                     )?;
+                    // Today's close may not be published yet: count only
+                    // the days already over as covered.
+                    let covered_to = price.to.min(fetched.today - chrono::Days::new(1));
+                    if covered_to >= price.from {
+                        tx.execute(
+                            "UPDATE listings SET closes_to = MAX(COALESCE(closes_to, ?2), ?2)
+                             WHERE id = ?1",
+                            params![id, covered_to.to_string()],
+                        )?;
+                    }
                 }
                 Err(message) => {
                     tx.execute(
@@ -389,6 +402,9 @@ struct Cand {
     /// The earliest day its stored closes are complete from: the earliest
     /// `from` fetched (see `listings.closes_from`) or stored close.
     covered_from: Option<NaiveDate>,
+    /// The latest day its stored closes are complete up to: the latest
+    /// past day fetched (see `listings.closes_to`) or stored close.
+    covered_to: Option<NaiveDate>,
 }
 
 impl Candidate for Cand {
@@ -438,6 +454,8 @@ struct Resolution {
 struct PriceFetch {
     /// The first day asked for.
     from: NaiveDate,
+    /// The last day asked for.
+    to: NaiveDate,
     isin: String,
     listing: ListingRef,
     fetched_at: String,
@@ -512,6 +530,7 @@ impl Plan {
                         currency: l.currency,
                         last_price: None,
                         covered_from: None,
+                        covered_to: None,
                     }),
                 }
             }
@@ -539,7 +558,8 @@ impl Plan {
                 exchange: listing.exchange.clone(),
                 ticker: listing.ticker.clone(),
             };
-            for (from, to) in missing_ranges(listing, planned.first_trade, to) {
+            let closed = planned.held_until.is_some();
+            for (from, to) in missing_ranges(listing, planned.first_trade, to, closed) {
                 let result = providers
                     .prices
                     .first(|p| {
@@ -557,6 +577,7 @@ impl Plan {
                     });
                 fetched.prices.push(PriceFetch {
                     from,
+                    to,
                     isin: planned.isin.clone(),
                     listing: reference.clone(),
                     fetched_at: now_utc(),
@@ -578,13 +599,22 @@ impl Plan {
 /// The date ranges of `listing`'s closes to fetch for a Holding held from
 /// `first_trade` up to `to`: after its latest stored close, and before the
 /// day its closes are covered from, as an Import may add Trades older than
-/// the closes stored so far (e.g. of another Account).
+/// the closes stored so far (e.g. of another Account). A `closed` Holding
+/// counts the days fetched without a close (a sale on a holiday) as
+/// covered; an open one asks again after its latest stored close, as the
+/// closes of the latest days may not be published yet.
 fn missing_ranges(
     listing: &Cand,
     first_trade: NaiveDate,
     to: NaiveDate,
+    closed: bool,
 ) -> Vec<(NaiveDate, NaiveDate)> {
-    let ranges = match (listing.covered_from, listing.last_price) {
+    let covered_to = if closed {
+        listing.covered_to
+    } else {
+        listing.last_price
+    };
+    let ranges = match (listing.covered_from, covered_to) {
         (Some(covered), Some(last)) => vec![
             (first_trade, to.min(covered - chrono::Days::new(1))),
             (first_trade.max(last + chrono::Days::new(1)), to),
