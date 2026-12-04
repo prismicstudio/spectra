@@ -266,6 +266,29 @@ fn the_sample_export_accounts_for_every_row() {
 }
 
 #[test]
+fn a_dutch_ideal_storting_becomes_a_deposit_transaction() {
+    let (spectra, account) = workspace();
+
+    spectra
+        .commit_import(
+            account.id,
+            &nl_export(&[
+                "19-10-2021,21:53,19-10-2021,,,iDEAL storting,,EUR,\"0,01\",EUR,\"0,01\",",
+            ]),
+        )
+        .unwrap();
+
+    assert_eq!(
+        types_of(&spectra),
+        vec![(
+            "2021-10-19".into(),
+            TransactionType::Deposit,
+            Some(eur("0.01"))
+        )]
+    );
+}
+
+#[test]
 fn english_headers_map_to_the_same_columns() {
     let (spectra, account) = workspace();
 

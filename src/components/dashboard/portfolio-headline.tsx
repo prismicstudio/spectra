@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useMarketBound } from "@/hooks/use-market-bound"
 import { LoadError, Notice } from "@/components/status-message"
 
-import { SignedAmount } from "./figures"
+import { FiguresPending, SignedAmount, Unknown } from "./figures"
 import { SpectrumBar } from "./spectrum-bar"
 
 const loadSummary = () => portfolioSummary()
@@ -23,7 +23,7 @@ export function PortfolioHeadline() {
 }
 
 function ValueHeadline() {
-  const { data, error } = useMarketBound(loadSummary)
+  const { data, error, pending } = useMarketBound(loadSummary)
 
   if (error) {
     return <LoadError what="the Portfolio value" error={error} />
@@ -38,13 +38,13 @@ function ValueHeadline() {
           <Skeleton className="h-4 w-40" />
         </div>
       ) : (
-        <>
+        <FiguresPending value={pending}>
           <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <span className="text-[44px] leading-none font-semibold tracking-[-0.03em]">
               {data.value ? (
                 formatMoney(data.value)
               ) : (
-                <span className="text-muted-foreground">Unknown</span>
+                <Unknown className="h-11 w-64 align-baseline" />
               )}
             </span>
             <span className="text-[15px] font-medium">
@@ -60,13 +60,13 @@ function ValueHeadline() {
               total return
             </span>
           </div>
-          {data.unpriced.length > 0 && (
+          {data.unpriced.length > 0 && !pending && (
             <Notice className="mt-3">
               No price or exchange rate yet:{" "}
               {data.unpriced.map((i) => i.name).join(", ")}
             </Notice>
           )}
-        </>
+        </FiguresPending>
       )}
     </div>
   )

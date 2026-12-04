@@ -118,7 +118,11 @@ fn deleting_an_account_removes_its_imports_and_transactions_only() {
 
     spectra.delete_account(doomed.id).unwrap();
 
-    assert_eq!(spectra.list_accounts().unwrap(), vec![kept.clone()]);
+    let accounts = spectra.list_accounts().unwrap();
+    assert_eq!(
+        accounts.iter().map(|a| a.id).collect::<Vec<_>>(),
+        vec![kept.id]
+    );
     let imports = spectra.list_imports().unwrap();
     assert_eq!(imports.len(), 1);
     assert_eq!(imports[0].account_id, kept.id);

@@ -60,7 +60,7 @@ impl BrokerAdapter for Degiro {
     }
 
     fn rules_version(&self) -> u32 {
-        1
+        2
     }
 
     fn columns(&self) -> &'static [&'static str] {

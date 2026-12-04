@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { HashRouter, Navigate, Outlet, Route, Routes } from "react-router"
 
+import { OnboardingGate } from "@/app/onboarding-gate"
 import type { Registry, ScreenRoute } from "@/app/registry"
 import { RegistryContext } from "@/app/registry-context"
 import { AppShell, ScreenHeader } from "@/components/app-shell"
@@ -32,18 +33,24 @@ export default function App({ registry }: { registry: Registry }) {
   )
 }
 
+/** The app shell around every route, or onboarding while there is no Account. */
 function Shell({ registry }: { registry: Registry }) {
   return (
-    <AppShell registry={registry}>
-      <Outlet />
-    </AppShell>
+    <OnboardingGate>
+      <AppShell registry={registry}>
+        <Outlet />
+      </AppShell>
+    </OnboardingGate>
   )
 }
 
 function ScreenPage({ screen }: { screen: ScreenRoute }) {
   return (
     <>
-      <ScreenHeader title={screen.title} />
+      <ScreenHeader
+        title={screen.title}
+        actions={screen.actions ? <screen.actions /> : undefined}
+      />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <screen.component />
       </div>

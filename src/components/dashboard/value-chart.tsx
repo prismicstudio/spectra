@@ -56,7 +56,7 @@ function currencyFormat(currency: string, fractionDigits: number) {
  */
 export function ValueChart() {
   const [range, setRange] = useState<Range>("1Y")
-  const { data, error } = useMarketBound(loadHistory)
+  const { data, error, pending } = useMarketBound(loadHistory)
   const rows = useMemo(
     () => (data ? chartRows(data.points, rangeStart(range, new Date())) : []),
     [data, range]
@@ -96,7 +96,8 @@ export function ValueChart() {
       </div>
       {error ? (
         <LoadError what="the value history" error={error} />
-      ) : !data ? (
+      ) : !data || (pending && hasGap) ? (
+        // Days without a price may still be filled by the refresh.
         <Skeleton className="h-72 w-full" aria-busy />
       ) : rows.length === 0 ? (
         <div className="flex h-72 items-center justify-center rounded-md border border-dashed text-[13px] text-muted-foreground">

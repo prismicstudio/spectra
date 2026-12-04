@@ -3,7 +3,13 @@ import { z } from "zod"
 
 /** Mirrors `CommandError` in `src-tauri/src/commands.rs`. */
 const CommandErrorSchema = z.object({
-  kind: z.enum(["invalid", "notFound", "conflict", "internal"]),
+  kind: z.enum([
+    "invalid",
+    "notFound",
+    "conflict",
+    "brokerMismatch",
+    "internal",
+  ]),
   message: z.string(),
 })
 
@@ -20,6 +26,16 @@ export class CommandError extends Error {
   }
 }
 
+/** The {@link CommandError} for whatever a Tauri command rejected with. */
+export function toCommandError(error: unknown): CommandError {
+  const parsed = CommandErrorSchema.safeParse(error)
+  if (parsed.success) {
+    const { kind, message } = parsed.data
+    return new CommandError(kind, message)
+  }
+  return new CommandError("internal", String(error))
+}
+
 /**
  * Calls a Tauri command and validates its result against `schema`.
  * Every call into Rust goes through here: view models are never trusted
@@ -34,11 +50,7 @@ export async function command<S extends z.ZodType>(
   try {
     result = await invoke(name, args)
   } catch (error) {
-    const parsed = CommandErrorSchema.safeParse(error)
-    if (parsed.success) {
-      throw new CommandError(parsed.data.kind, parsed.data.message)
-    }
-    throw new CommandError("internal", String(error))
+    throw toCommandError(error)
   }
   return schema.parse(result)
 }

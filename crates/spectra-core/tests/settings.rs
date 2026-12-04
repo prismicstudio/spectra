@@ -13,6 +13,7 @@ fn defaults_are_euro_and_online() {
         spectra.settings().unwrap(),
         Settings {
             base_currency: ccy("EUR"),
+            base_currency_chosen: false,
             offline_mode: false,
         }
     );
@@ -32,6 +33,7 @@ fn settings_survive_reopening_the_database() {
         spectra.settings().unwrap(),
         Settings {
             base_currency: ccy("USD"),
+            base_currency_chosen: true,
             offline_mode: true,
         }
     );
@@ -44,4 +46,13 @@ fn the_base_currency_must_have_reference_rates() {
     assert!(matches!(error, Error::Invalid(_)), "{error:?}");
     assert_eq!(spectra.settings().unwrap().base_currency, ccy("EUR"));
     assert!(Settings::BASE_CURRENCIES.contains(&"CHF"));
+}
+
+#[test]
+fn choosing_the_default_base_currency_still_counts_as_chosen() {
+    let spectra = Spectra::open_in_memory().unwrap();
+
+    spectra.set_base_currency(ccy("EUR")).unwrap();
+
+    assert!(spectra.settings().unwrap().base_currency_chosen);
 }

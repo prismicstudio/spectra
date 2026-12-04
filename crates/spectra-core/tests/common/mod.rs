@@ -21,6 +21,17 @@ pub fn workspace() -> (Spectra, Account) {
     (spectra, account)
 }
 
+/// An export of the test-only Broker Adapter ("Test Broker"), registered
+/// first: the `test-broker` feature (which only the core's own tests enable)
+/// compiles the adapter in, but only registering it makes imports detect it.
+pub fn test_broker_export() -> ImportFile {
+    spectra_core::test_broker::register();
+    file(
+        "export.txt",
+        include_bytes!("../fixtures/test-broker/export.txt"),
+    )
+}
+
 pub fn file(name: &str, bytes: &[u8]) -> ImportFile {
     ImportFile::new(name, bytes.to_vec())
 }

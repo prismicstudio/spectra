@@ -4,7 +4,7 @@
 
 use rusqlite::params;
 
-use crate::{AccountId, Error, RawRow, RawRowId, Result, Spectra, TransactionType};
+use crate::{AccountId, Error, ImportTarget, RawRow, RawRowId, Result, Spectra, TransactionType};
 
 impl Spectra {
     /// Sets `transaction_type` as the Override of the Account's rows with
@@ -32,12 +32,16 @@ impl Spectra {
         self.write_overrides(account, fingerprints, None)
     }
 
-    /// Drops the Overrides set while previewing an Import into `account`
+    /// Drops the Overrides set while previewing an Import into `target`
     /// that is not going to be committed: those whose Fingerprint no stored
     /// Raw Row of the Account has. (Opening the database does the same for
-    /// every Account, since no preview outlives the app.)
-    pub fn cancel_import_preview(&self, account: AccountId) -> Result<()> {
-        drop_pending_overrides(&self.conn, Some(account))
+    /// every Account, since no preview outlives the app.) A preview into a
+    /// new Account has no Overrides, so there is nothing to drop.
+    pub fn cancel_import_preview(&self, target: impl Into<ImportTarget>) -> Result<()> {
+        match target.into().account() {
+            Some(account) => drop_pending_overrides(&self.conn, Some(account)),
+            None => Ok(()),
+        }
     }
 
     /// The review list: Raw Rows of Unclassified Transactions, of one Account

@@ -11,8 +11,8 @@ use spectra_core::market::{
 use spectra_core::{
     Account, AccountId, Allocation, AllocationQuery, Currency, DividendQuery, DividendSummary,
     Holding, HoldingDetail, HoldingDetailQuery, HoldingQuery, ImportFile, ImportId, ImportReport,
-    ImportSummary, PortfolioQuery, PortfolioSummary, RawRow, RawRowId, Settings, Spectra,
-    Transaction, TransactionQuery, TransactionType, ValueHistory,
+    ImportSummary, ImportTarget, PortfolioQuery, PortfolioSummary, RawRow, RawRowId, Settings,
+    Spectra, Transaction, TransactionQuery, TransactionType, ValueHistory,
 };
 use tauri::State;
 
@@ -58,6 +58,7 @@ impl From<spectra_core::Error> for CommandError {
             Invalid(_) => "invalid",
             NotFound(_) => "notFound",
             Conflict(_) => "conflict",
+            BrokerMismatch { .. } => "brokerMismatch",
             Database(_) => "internal",
         };
         if kind == "internal" {
@@ -78,6 +79,7 @@ pub(crate) fn core_commands<R: tauri::Runtime>() -> crate::CommandSet<R> {
         list_accounts,
         create_account,
         rename_account,
+        check_account_name,
         preview_import,
         commit_import,
         cancel_import_preview,
@@ -128,6 +130,12 @@ pub fn create_account(core: State<'_, Core>, name: String) -> CommandResult<Acco
     core.with(|s| s.create_account(&name))
 }
 
+/// Checks, without writing, that a new Account could be named `name`.
+#[tauri::command]
+pub fn check_account_name(core: State<'_, Core>, name: String) -> CommandResult<()> {
+    core.with(|s| s.check_account_name(&name))
+}
+
 #[tauri::command]
 pub fn rename_account(
     core: State<'_, Core>,
@@ -140,24 +148,24 @@ pub fn rename_account(
 #[tauri::command]
 pub fn preview_import(
     core: State<'_, Core>,
-    account_id: AccountId,
+    target: ImportTarget,
     path: PathBuf,
 ) -> CommandResult<ImportReport> {
-    core.with(|s| s.preview_import(account_id, &ImportFile::read(&path)?))
+    core.with(|s| s.preview_import(target, &ImportFile::read(&path)?))
 }
 
 #[tauri::command]
 pub fn commit_import(
     core: State<'_, Core>,
-    account_id: AccountId,
+    target: ImportTarget,
     path: PathBuf,
 ) -> CommandResult<ImportReport> {
-    core.with(|s| s.commit_import(account_id, &ImportFile::read(&path)?))
+    core.with(|s| s.commit_import(target, &ImportFile::read(&path)?))
 }
 
 #[tauri::command]
-pub fn cancel_import_preview(core: State<'_, Core>, account_id: AccountId) -> CommandResult<()> {
-    core.with(|s| s.cancel_import_preview(account_id))
+pub fn cancel_import_preview(core: State<'_, Core>, target: ImportTarget) -> CommandResult<()> {
+    core.with(|s| s.cancel_import_preview(target))
 }
 
 #[tauri::command]

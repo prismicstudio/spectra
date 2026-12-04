@@ -515,9 +515,8 @@ fn prices_fall_back_to_the_next_provider_and_a_rejected_key_disables_one() {
     assert_eq!(fallback.calls().len(), 2);
 }
 
-#[test]
-fn closed_holdings_are_not_priced() {
-    let w = world();
+/// ACME bought on 2026-11-02 and fully sold on 2026-11-10.
+fn sell_all_acme(w: &World) {
     import(
         &w.spectra,
         w.account,
@@ -540,8 +539,96 @@ fn closed_holdings_are_not_priced() {
             ),
         ],
     );
+}
+
+#[test]
+fn a_closed_holding_is_priced_only_over_the_days_it_was_held() {
+    let w = world();
+    sell_all_acme(&w);
+    for (day, close) in [
+        ("2026-11-09", "46"),
+        ("2026-11-10", "47"),
+        ("2026-11-11", "48"),
+    ] {
+        w.prices.close("NA", "ACME", "EUR", date(day), close);
+    }
+    let report = refresh(&w.spectra, "2026-11-26", false);
+    let calls = w.prices.calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        (calls[0].1, calls[0].2),
+        (date("2026-11-02"), date("2026-11-10"))
+    );
+    assert_eq!(report.prices_added, 2);
+    let all = w
+        .spectra
+        .list_holdings(&HoldingQuery {
+            account: None,
+            include_closed: true,
+        })
+        .unwrap();
+    assert!(all[0].closed && all[0].valuation.is_none());
+}
+
+#[test]
+fn a_closed_holding_priced_up_to_its_close_is_not_fetched_again() {
+    let w = world();
+    sell_all_acme(&w);
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-10"), "47");
     refresh(&w.spectra, "2026-11-26", false);
-    assert!(w.prices.calls().is_empty());
+    refresh(&w.spectra, "2026-11-27", false);
+    refresh(&w.spectra, "2026-11-28", true);
+    assert_eq!(w.prices.calls().len(), 1);
+}
+
+#[test]
+fn a_closed_holding_without_a_close_on_its_close_date_is_not_fetched_again() {
+    let w = world();
+    sell_all_acme(&w);
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-06"), "46");
+    refresh(&w.spectra, "2026-11-26", false);
+    refresh(&w.spectra, "2026-11-27", false);
+    refresh(&w.spectra, "2026-11-28", true);
+    assert_eq!(w.prices.calls().len(), 1);
+}
+
+#[test]
+fn a_closed_holding_sold_today_is_fetched_again_once_its_close_date_is_over() {
+    let w = world();
+    sell_all_acme(&w);
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-05"), "46");
+    // Sold out today: today's close may not be published yet.
+    refresh(&w.spectra, "2026-11-10", false);
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-10"), "47");
+    refresh(&w.spectra, "2026-11-11", false);
+    refresh(&w.spectra, "2026-11-12", false);
+    let calls = w.prices.calls();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(
+        (calls[1].1, calls[1].2),
+        (date("2026-11-10"), date("2026-11-10"))
+    );
+}
+
+#[test]
+fn a_closed_holding_resumes_after_its_last_close_up_to_its_close_date() {
+    let w = world();
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-05"), "46");
+    refresh(&w.spectra, "2026-11-06", false); // still open
+    sell_all_acme(&w);
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-10"), "47");
+    refresh(&w.spectra, "2026-11-26", false);
+    let calls = w.prices.calls();
+    assert_eq!(
+        (calls[1].1, calls[1].2),
+        (date("2026-11-06"), date("2026-11-10"))
+    );
 }
 
 #[test]
@@ -636,4 +723,162 @@ fn after_an_isin_change_the_new_isin_is_resolved_and_priced_from_the_first_trade
     assert_eq!(w.prices.calls()[0].1, date("2026-11-02"));
     let v = holding(&w.spectra, NEWCO).valuation.unwrap();
     assert_eq!(v.market_value, money("600", "EUR"));
+}
+
+/// A second Account that bought 5 ACME on 2026-10-01, before the first
+/// Account's first Trade.
+fn import_earlier_acme(w: &World) {
+    let earlier = w.spectra.create_account("DEGIRO 2").unwrap().id;
+    import(
+        &w.spectra,
+        earlier,
+        &[order(
+            "01-10-2026",
+            7,
+            &format!("ACME HOLDING NV,{ACME}"),
+            "Koop 5 @ 40 EUR",
+            "EUR",
+            "-200,00",
+        )],
+    );
+}
+
+#[test]
+fn an_import_with_trades_before_the_stored_closes_backfills_the_missing_range() {
+    let w = world();
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-02"), "45");
+    refresh(&w.spectra, "2026-11-26", false);
+    import_earlier_acme(&w);
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-10-01"), "40");
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-10-30"), "44");
+
+    let report = refresh(&w.spectra, "2026-11-27", false);
+    let ranges: Vec<_> = w.prices.calls()[1..]
+        .iter()
+        .map(|(_, from, to)| (*from, *to))
+        .collect();
+    assert_eq!(
+        ranges,
+        [
+            (date("2026-10-01"), date("2026-11-01")),
+            (date("2026-11-03"), date("2026-11-27")),
+        ]
+    );
+    assert_eq!(report.prices_added, 2);
+}
+
+#[test]
+fn a_backfilled_range_is_not_fetched_again_even_without_a_close_on_the_first_trade_day() {
+    let w = world();
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-02"), "45");
+    refresh(&w.spectra, "2026-11-26", false);
+    import_earlier_acme(&w);
+    // No close on 2026-10-01 (as on a holiday): the earliest is a day later.
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-10-02"), "40");
+    refresh(&w.spectra, "2026-11-27", false);
+    let calls = w.prices.calls().len();
+
+    refresh(&w.spectra, "2026-11-28", false);
+    refresh(&w.spectra, "2026-11-28", true);
+    let later: Vec<_> = w.prices.calls()[calls..]
+        .iter()
+        .map(|(_, from, to)| (*from, *to))
+        .collect();
+    assert_eq!(
+        later,
+        [
+            (date("2026-11-03"), date("2026-11-28")),
+            (date("2026-11-03"), date("2026-11-28")),
+        ]
+    );
+}
+
+#[test]
+fn a_closed_holding_gets_the_days_it_was_held_before_its_stored_closes() {
+    let w = world();
+    w.resolver
+        .set(GLOBEX, Ok(vec![listing("US", "GLBX", Some("USD"))]));
+    let globex = format!("GLOBEX CORP,{GLOBEX}");
+    import(
+        &w.spectra,
+        w.account,
+        &[order(
+            "20-11-2026",
+            11,
+            &globex,
+            "Koop 2 @ 100 USD",
+            "USD",
+            "-200,00",
+        )],
+    );
+    for (day, close) in [("2026-11-20", "100"), ("2026-11-23", "101")] {
+        w.prices.close("US", "GLBX", "USD", date(day), close);
+    }
+    refresh(&w.spectra, "2026-11-26", false);
+    // Later Imports: sold out on 2026-11-25, and another Account's round
+    // trip from 2026-11-02 to 2026-11-10, before the stored closes.
+    import(
+        &w.spectra,
+        w.account,
+        &[order(
+            "25-11-2026",
+            12,
+            &globex,
+            "Verkoop 2 @ 102 USD",
+            "USD",
+            "204,00",
+        )],
+    );
+    let other = w.spectra.create_account("DEGIRO 2").unwrap().id;
+    import(
+        &w.spectra,
+        other,
+        &[
+            order(
+                "02-11-2026",
+                13,
+                &globex,
+                "Koop 1 @ 90 USD",
+                "USD",
+                "-90,00",
+            ),
+            order(
+                "10-11-2026",
+                14,
+                &globex,
+                "Verkoop 1 @ 95 USD",
+                "USD",
+                "95,00",
+            ),
+        ],
+    );
+    let before = w.prices.calls().len();
+
+    refresh(&w.spectra, "2026-11-27", false);
+    let globex_ranges = |calls: &[(spectra_core::market::ListingRef, NaiveDate, NaiveDate)]| {
+        calls
+            .iter()
+            .filter(|(l, _, _)| l.ticker == "GLBX")
+            .map(|(_, from, to)| (*from, *to))
+            .collect::<Vec<_>>()
+    };
+    // Up to 2026-11-25 was already asked on 2026-11-26, without closes on
+    // 2026-11-24 and 2026-11-25.
+    assert_eq!(
+        globex_ranges(&w.prices.calls()[before..]),
+        [(date("2026-11-02"), date("2026-11-19"))]
+    );
+    let after = w.prices.calls().len();
+    refresh(&w.spectra, "2026-11-28", true);
+    // The backfilled days are not asked again.
+    assert!(
+        globex_ranges(&w.prices.calls()[after..])
+            .iter()
+            .all(|(from, _)| *from > date("2026-11-19"))
+    );
 }

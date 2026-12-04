@@ -57,7 +57,7 @@ pub(super) const CLASSIFICATION_RULES: &[(&str, RowKind)] = &[
     (r"^(Valuta Debitering|FX Debit)$", RowKind::FxDebit),
     (r"^(Dividendbelasting|Dividend Tax)$", RowKind::DividendTax),
     (r"^Dividend$", RowKind::Dividend),
-    (r"^iDEAL Deposit$", RowKind::Deposit),
+    (r"^iDEAL (Deposit|storting)$", RowKind::Deposit),
     (
         r"^(Reservation iDEAL|iDEAL Reservation)$",
         RowKind::PaymentReservation,

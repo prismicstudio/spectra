@@ -15,6 +15,9 @@ const OFFLINE_MODE: &str = "offline_mode";
 pub struct Settings {
     /// The currency the Portfolio is reported in (default EUR).
     pub base_currency: Currency,
+    /// Whether the user has chosen the Base Currency (otherwise it is the
+    /// default), so a first-launch flow can propose one instead.
+    pub base_currency_chosen: bool,
     /// No network requests at all; work from stored data only.
     pub offline_mode: bool,
 }
@@ -33,6 +36,7 @@ impl Spectra {
     pub fn settings(&self) -> Result<Settings> {
         Ok(Settings {
             base_currency: self.base_currency()?,
+            base_currency_chosen: self.setting(BASE_CURRENCY)?.is_some(),
             offline_mode: self.setting(OFFLINE_MODE)?.as_deref() == Some("true"),
         })
     }

@@ -7,6 +7,10 @@ import { command } from "@/lib/ipc"
 
 export const ImportReportSchema = z.object({
   importId: z.number().int().nullable(),
+  /** The Account the Import lands in; null while previewing into a new Account. */
+  accountId: z.number().int().nullable(),
+  /** Previewing into a new Account: a free name after the detected Broker. */
+  suggestedAccountName: z.string().nullable(),
   broker: z.string(),
   exportKind: z.string(),
   fileName: z.string(),
@@ -52,18 +56,31 @@ export const ImportSummarySchema = z.object({
 
 export type ImportSummary = z.infer<typeof ImportSummarySchema>
 
-/** What importing the file at `path` would do. Writes nothing. */
-export function previewImport(accountId: Account["id"], path: string) {
-  return command("preview_import", ImportReportSchema, { accountId, path })
+/** Mirrors `ImportTarget` in the core: where an Import goes. */
+export type ImportTarget =
+  | { kind: "existing"; accountId: Account["id"] }
+  /**
+   * Created by the commit, together with its first Import. A preview needs
+   * no name (it suggests one); a commit does.
+   */
+  | { kind: "new"; name?: string }
+
+/**
+ * What importing the file at `path` into `target` would do. Writes nothing;
+ * a new Account's name, if given, is only checked.
+ */
+export function previewImport(target: ImportTarget, path: string) {
+  return command("preview_import", ImportReportSchema, { target, path })
 }
 
-export function commitImport(accountId: Account["id"], path: string) {
-  return command("commit_import", ImportReportSchema, { accountId, path })
+/** Imports the file; a new Account is created together with the Import. */
+export function commitImport(target: ImportTarget, path: string) {
+  return command("commit_import", ImportReportSchema, { target, path })
 }
 
 /** Drops the Overrides assigned during a preview that is not committed. */
-export function cancelImportPreview(accountId: Account["id"]) {
-  return command("cancel_import_preview", z.null(), { accountId })
+export function cancelImportPreview(target: ImportTarget) {
+  return command("cancel_import_preview", z.null(), { target })
 }
 
 export function listImports() {

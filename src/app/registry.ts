@@ -9,6 +9,8 @@ export interface ScreenRoute {
   /** Shown in the header. */
   title: string
   component: ComponentType
+  /** The screen's actions, shown at the end of the header (e.g. a button). */
+  actions?: ComponentType
 }
 
 /** A sidebar entry linking to a route. */

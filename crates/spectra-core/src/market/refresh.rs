@@ -1,6 +1,7 @@
 //! Market-data refresh: resolve new ISINs to Listings, choose each
-//! Instrument's Listing, fetch the missing daily closes of open Holdings
-//! and the missing FX reference rates. Runs in three phases so the network
+//! Instrument's Listing, fetch the missing daily closes of each Holding
+//! over the days it was held (up to today while open) and the missing FX
+//! reference rates. Runs in three phases so the network
 //! part needs no database: [`Plan`] (read) → [`Plan::fetch`] (providers
 //! only) → `apply` (write). [`Plan::fetch`] is the only place providers are
 //! called, and Offline Mode yields a plan that fetches nothing.
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::fx::{FxPlan, store_rates};
 use super::listings::{Candidate, choose};
 use super::{FxRate, ListingCandidate, ListingRef, PriceSeries, ProviderError, Providers, now_utc};
+use crate::holdings::{Timeline, ToBase};
 use crate::{Currency, HoldingQuery, Result, Spectra, TransactionQuery, TransactionType};
 
 const REFRESHED_ON: &str = "prices_refreshed_on";
@@ -169,6 +171,14 @@ impl Spectra {
             account: None,
             include_closed: true,
         })?;
+        let rates = self.fx_rates()?;
+        let (timeline, _) = self.quantity_timeline(
+            None,
+            &ToBase {
+                currency: self.base_currency()?,
+                rates: &rates,
+            },
+        )?;
 
         for holding in holdings {
             let isin = holding.instrument.isin;
@@ -189,7 +199,12 @@ impl Spectra {
                 .optional()?;
             let mut statement = self.conn.prepare_cached(
                 "SELECT l.id, l.exchange, l.ticker, l.currency,
-                        (SELECT MAX(date) FROM prices p WHERE p.listing_id = l.id)
+                        (SELECT MAX(date) FROM prices p WHERE p.listing_id = l.id),
+                        MIN(COALESCE(l.closes_from, '9999-12-31'),
+                            COALESCE((SELECT MIN(date) FROM prices p WHERE p.listing_id = l.id),
+                                     '9999-12-31')),
+                        MAX(COALESCE(l.closes_to, ''),
+                            COALESCE((SELECT MAX(date) FROM prices p WHERE p.listing_id = l.id), ''))
                  FROM listings l WHERE l.isin = ?1",
             )?;
             let listings = statement
@@ -202,11 +217,18 @@ impl Spectra {
                             .get::<_, Option<String>>(3)?
                             .and_then(|c| Currency::new(&c).ok()),
                         last_price: r.get::<_, Option<String>>(4)?.and_then(|d| d.parse().ok()),
+                        covered_from: r.get::<_, String>(5)?.parse().ok(),
+                        covered_to: r.get::<_, String>(6)?.parse().ok(),
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
+            // A closed Holding needs closes only up to the day it was sold
+            // out, for the value history of the days it was held.
+            let held_until = holding
+                .closed
+                .then(|| closed_on(&timeline, &isin).unwrap_or(first_trade));
             plan.instruments.push(Planned {
-                open: !holding.closed,
+                held_until,
                 isin,
                 trade_currency: holding.trading.map(|t| t.average_cost.currency),
                 first_trade,
@@ -268,6 +290,21 @@ impl Spectra {
                         (source, split_adjusted),
                         &price.fetched_at,
                     )?;
+                    tx.execute(
+                        "UPDATE listings SET closes_from = MIN(COALESCE(closes_from, ?2), ?2)
+                         WHERE id = ?1",
+                        params![id, price.from.to_string()],
+                    )?;
+                    // Today's close may not be published yet: count only
+                    // the days already over as covered.
+                    let covered_to = price.to.min(fetched.today - chrono::Days::new(1));
+                    if covered_to >= price.from {
+                        tx.execute(
+                            "UPDATE listings SET closes_to = MAX(COALESCE(closes_to, ?2), ?2)
+                             WHERE id = ?1",
+                            params![id, covered_to.to_string()],
+                        )?;
+                    }
                 }
                 Err(message) => {
                     tx.execute(
@@ -362,6 +399,12 @@ struct Cand {
     ticker: String,
     currency: Option<Currency>,
     last_price: Option<NaiveDate>,
+    /// The earliest day its stored closes are complete from: the earliest
+    /// `from` fetched (see `listings.closes_from`) or stored close.
+    covered_from: Option<NaiveDate>,
+    /// The latest day its stored closes are complete up to: the latest
+    /// past day fetched (see `listings.closes_to`) or stored close.
+    covered_to: Option<NaiveDate>,
 }
 
 impl Candidate for Cand {
@@ -380,7 +423,8 @@ struct Planned {
     isin: String,
     trade_currency: Option<Currency>,
     first_trade: NaiveDate,
-    open: bool,
+    /// The day a closed Holding went to zero; `None` while open.
+    held_until: Option<NaiveDate>,
     resolved: bool,
     override_id: Option<i64>,
     listings: Vec<Cand>,
@@ -408,6 +452,10 @@ struct Resolution {
 }
 
 struct PriceFetch {
+    /// The first day asked for.
+    from: NaiveDate,
+    /// The last day asked for.
+    to: NaiveDate,
     isin: String,
     listing: ListingRef,
     fetched_at: String,
@@ -481,6 +529,8 @@ impl Plan {
                         ticker: l.ticker,
                         currency: l.currency,
                         last_price: None,
+                        covered_from: None,
+                        covered_to: None,
                     }),
                 }
             }
@@ -496,44 +546,44 @@ impl Plan {
                 .override_id
                 .and_then(|id| candidates.iter().position(|c| c.id == Some(id)))
                 .or(automatic);
-            let (Some(i), true) = (effective, planned.open) else {
+            let Some(i) = effective else {
                 continue;
             };
             if providers.prices.is_empty() {
                 continue;
             }
             let listing = &candidates[i];
-            let from = listing
-                .last_price
-                .map_or(planned.first_trade, |d| d + chrono::Days::new(1));
-            if from > self.today {
-                continue;
-            }
+            let to = planned.held_until.map_or(self.today, |d| d.min(self.today));
             let reference = ListingRef {
                 exchange: listing.exchange.clone(),
                 ticker: listing.ticker.clone(),
             };
-            let result = providers
-                .prices
-                .first(|p| {
-                    p.daily_closes(&reference, from, self.today)
-                        .map(|series| (series, p.split_adjusted()))
-                })
-                .map_err(|errors| {
-                    let (source, message) = describe(&errors);
-                    fetched.failures.push(RefreshFailure {
-                        subject: format!("{} ({})", reference.ticker, reference.exchange),
-                        source,
-                        message: message.clone(),
+            let closed = planned.held_until.is_some();
+            for (from, to) in missing_ranges(listing, planned.first_trade, to, closed) {
+                let result = providers
+                    .prices
+                    .first(|p| {
+                        p.daily_closes(&reference, from, to)
+                            .map(|series| (series, p.split_adjusted()))
+                    })
+                    .map_err(|errors| {
+                        let (source, message) = describe(&errors);
+                        fetched.failures.push(RefreshFailure {
+                            subject: format!("{} ({})", reference.ticker, reference.exchange),
+                            source,
+                            message: message.clone(),
+                        });
+                        message
                     });
-                    message
+                fetched.prices.push(PriceFetch {
+                    from,
+                    to,
+                    isin: planned.isin.clone(),
+                    listing: reference.clone(),
+                    fetched_at: now_utc(),
+                    result,
                 });
-            fetched.prices.push(PriceFetch {
-                isin: planned.isin,
-                listing: reference,
-                fetched_at: now_utc(),
-                result,
-            });
+            }
         }
         fetched.disabled_sources = providers
             .resolvers
@@ -544,6 +594,48 @@ impl Plan {
             .collect();
         fetched
     }
+}
+
+/// The date ranges of `listing`'s closes to fetch for a Holding held from
+/// `first_trade` up to `to`: after its latest stored close, and before the
+/// day its closes are covered from, as an Import may add Trades older than
+/// the closes stored so far (e.g. of another Account). A `closed` Holding
+/// counts the days fetched without a close (a sale on a holiday) as
+/// covered; an open one asks again after its latest stored close, as the
+/// closes of the latest days may not be published yet.
+fn missing_ranges(
+    listing: &Cand,
+    first_trade: NaiveDate,
+    to: NaiveDate,
+    closed: bool,
+) -> Vec<(NaiveDate, NaiveDate)> {
+    let covered_to = if closed {
+        listing.covered_to
+    } else {
+        listing.last_price
+    };
+    let ranges = match (listing.covered_from, covered_to) {
+        (Some(covered), Some(last)) => vec![
+            (first_trade, to.min(covered - chrono::Days::new(1))),
+            (first_trade.max(last + chrono::Days::new(1)), to),
+        ],
+        _ => vec![(first_trade, to)],
+    };
+    ranges.into_iter().filter(|(from, to)| from <= to).collect()
+}
+
+/// The last day `isin` went from held to not held (Portfolio-wide).
+fn closed_on(timeline: &Timeline, isin: &str) -> Option<NaiveDate> {
+    let mut held = false;
+    let mut closed = None;
+    for (day, quantities) in timeline {
+        let now = quantities.contains_key(isin);
+        if held && !now {
+            closed = Some(*day);
+        }
+        held = now;
+    }
+    closed
 }
 
 /// Resolves the plan's unresolved ISINs through the resolver chain; each
