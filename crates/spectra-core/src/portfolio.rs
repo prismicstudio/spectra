@@ -14,6 +14,7 @@ use rust_decimal::RoundingStrategy;
 use serde::{Deserialize, Serialize};
 
 use crate::holdings::ToBase;
+use crate::period::{PeriodReturn, SeriesDay, period_returns};
 use crate::{
     AccountId, Currency, Decimal, DividendQuery, HoldingQuery, InstrumentRef, Money, Result,
     Spectra, Transaction, TransactionDetails, TransactionQuery, TransactionType,
@@ -91,6 +92,15 @@ pub struct ValueHistory {
     pub base_currency: Currency,
     /// One per calendar day, oldest first.
     pub points: Vec<ValuePoint>,
+}
+
+/// The Period Return of the Portfolio over every range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeriodReturns {
+    pub base_currency: Currency,
+    /// One per [`PeriodRange`](crate::PeriodRange), in its order.
+    pub returns: Vec<PeriodReturn>,
 }
 
 /// One day of [`ValueHistory`] (cents).
@@ -242,27 +252,10 @@ impl Spectra {
         };
 
         let (timeline, splits) = self.quantity_timeline(query.account, &to_base)?;
-        let closes = self.close_history()?;
-        let successor = self.successor_isins(query.account)?;
-        // The close per unit held on `day`: a split-adjusted close from
-        // before a split is multiplied back by the ratio of each split
-        // between its date and when it was fetched.
-        let close_on = |isin: &String, day: NaiveDate| {
-            let isins = [Some(isin), successor.get(isin)];
-            let (date, close) = isins
-                .into_iter()
-                .flatten()
-                .find_map(|isin| closes.get(isin)?.range(..=day).next_back())?;
-            let mut amount = close.money.amount;
-            for split in &splits {
-                if isins.contains(&Some(&split.isin))
-                    && *date < split.date
-                    && split.date <= close.adjusted_on
-                {
-                    amount *= split.ratio;
-                }
-            }
-            Some(Money::new(amount, close.money.currency))
+        let book = CloseBook {
+            closes: self.close_history()?,
+            successor: self.successor_isins(query.account)?,
+            splits,
         };
 
         let mut flows = transactions.iter().peekable();
@@ -290,7 +283,7 @@ impl Spectra {
                 held = quantities;
             }
             let holdings = held.iter().map(|(isin, quantity)| {
-                let close = close_on(isin, day)?;
+                let close = book.close_on(isin, day)?;
                 to_base.convert(Money::new(close.amount * quantity, close.currency), day)
             });
             let cash = cash
@@ -309,8 +302,108 @@ impl Spectra {
         })
     }
 
+    /// The Period Return of the Portfolio (or one Account) over every range,
+    /// from its value history: capital added is net invested capital.
+    pub fn portfolio_returns(&self, query: &PortfolioQuery) -> Result<PeriodReturns> {
+        let history = self.value_history(query)?;
+        let days: Vec<SeriesDay> = history
+            .points
+            .iter()
+            .map(|p| SeriesDay {
+                date: p.date,
+                value: p.value.map(|v| v.amount),
+                capital: p.net_invested.map(|n| n.amount),
+            })
+            .collect();
+        Ok(PeriodReturns {
+            base_currency: history.base_currency,
+            returns: period_returns(&days, history.base_currency),
+        })
+    }
+
+    /// The daily market value of one Holding (its current ISIN and the ISINs
+    /// it had before) and the capital put into it, in the Base Currency, from
+    /// its first Trade up to `today`. Capital is what its Trades cost minus
+    /// what they brought in and the Net Dividends it paid.
+    pub(crate) fn holding_series(
+        &self,
+        account: Option<AccountId>,
+        isins: &[&str],
+        transactions: &[Transaction],
+        today: NaiveDate,
+        to_base: &ToBase<'_>,
+    ) -> Result<Vec<SeriesDay>> {
+        let mut flows: Vec<(NaiveDate, Option<Decimal>)> = transactions
+            .iter()
+            .filter_map(|t| {
+                let added = match &t.details {
+                    TransactionDetails::Trade(_) => cash_effect(t)
+                        .into_iter()
+                        .map(|m| to_base.convert(m, t.date).map(|b| -b.amount))
+                        .sum::<Option<Decimal>>(),
+                    TransactionDetails::Dividend(d) => {
+                        crate::dividends::dividend_in_base(d, t.date, to_base)
+                            .map(|b| -b.net.amount)
+                    }
+                    _ => return None,
+                };
+                Some((t.date, added))
+            })
+            .collect();
+        flows.sort_by_key(|(date, _)| *date);
+        let first_trade = transactions
+            .iter()
+            .filter(|t| matches!(t.details, TransactionDetails::Trade(_)))
+            .map(|t| t.date)
+            .min();
+        let Some(first) = first_trade else {
+            return Ok(Vec::new());
+        };
+
+        let (timeline, splits) = self.quantity_timeline(account, to_base)?;
+        let book = CloseBook {
+            closes: self.close_history()?,
+            successor: self.successor_isins(account)?,
+            splits,
+        };
+        let mut flows = flows.into_iter().peekable();
+        let mut changes = timeline.iter().peekable();
+        let empty = crate::holdings::Quantities::new();
+        let mut held = &empty;
+        let mut capital = Some(Decimal::ZERO);
+        let mut days = Vec::new();
+        let mut day = first;
+        while day <= today {
+            while let Some((_, added)) = flows.next_if(|(d, _)| *d <= day) {
+                capital = capital.zip(added).map(|(c, a)| c + a);
+            }
+            while let Some((_, quantities)) = changes.next_if(|(d, _)| *d <= day) {
+                held = quantities;
+            }
+            let value = isins
+                .iter()
+                .filter_map(|isin| Some((*isin, *held.get(*isin)?)))
+                .map(|(isin, quantity)| {
+                    let close = book.close_on(&isin.to_string(), day)?;
+                    to_base
+                        .convert(Money::new(close.amount * quantity, close.currency), day)
+                        .map(|m| m.amount)
+                })
+                .sum::<Option<Decimal>>();
+            days.push(SeriesDay {
+                date: day,
+                value,
+                capital,
+            });
+            day = day + Days::new(1);
+        }
+        Ok(days)
+    }
+
     /// Every stored close of each Instrument's chosen Listing, by ISIN.
-    fn close_history(&self) -> Result<HashMap<String, BTreeMap<NaiveDate, StoredClose>>> {
+    pub(crate) fn close_history(
+        &self,
+    ) -> Result<HashMap<String, BTreeMap<NaiveDate, StoredClose>>> {
         let mut statement = self.conn.prepare_cached(
             "SELECT i.isin, p.date, p.close, p.currency, substr(p.fetched_at, 1, 10)
              FROM instruments i
@@ -368,15 +461,47 @@ impl Spectra {
 
 /// A cached close and the (UTC) date it was fetched: providers split-adjust
 /// closes, so it reflects the splits up to then.
-struct StoredClose {
-    money: Money,
-    adjusted_on: NaiveDate,
+pub(crate) struct StoredClose {
+    pub money: Money,
+    pub adjusted_on: NaiveDate,
+}
+
+/// The stored closes with what is needed to value a unit held on a day.
+pub(crate) struct CloseBook {
+    pub closes: HashMap<String, BTreeMap<NaiveDate, StoredClose>>,
+    /// The current ISIN of each ISIN an Instrument had before.
+    pub successor: HashMap<String, String>,
+    pub splits: Vec<crate::holdings::Split>,
+}
+
+impl CloseBook {
+    /// The close per unit held of `isin` on `day` (the last close on or
+    /// before it): a split-adjusted close from before a split is multiplied
+    /// back by the ratio of each split between its date and when it was
+    /// fetched.
+    pub fn close_on(&self, isin: &String, day: NaiveDate) -> Option<Money> {
+        let isins = [Some(isin), self.successor.get(isin)];
+        let (date, close) = isins
+            .into_iter()
+            .flatten()
+            .find_map(|isin| self.closes.get(isin)?.range(..=day).next_back())?;
+        let mut amount = close.money.amount;
+        for split in &self.splits {
+            if isins.contains(&Some(&split.isin))
+                && *date < split.date
+                && split.date <= close.adjusted_on
+            {
+                amount *= split.ratio;
+            }
+        }
+        Some(Money::new(amount, close.money.currency))
+    }
 }
 
 /// The signed cash a Transaction moved, per currency. Internal plumbing
 /// and Corporate Actions move none. A Trade settles `settled`, plus its
 /// fees when they were charged in another currency.
-fn cash_effect(t: &Transaction) -> Vec<Money> {
+pub(crate) fn cash_effect(t: &Transaction) -> Vec<Money> {
     match (&t.transaction_type, &t.details) {
         (TransactionType::Internal | TransactionType::CorporateAction, _) => Vec::new(),
         (_, TransactionDetails::Trade(trade)) => {

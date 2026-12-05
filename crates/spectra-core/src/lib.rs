@@ -20,6 +20,7 @@ pub mod market;
 pub mod migrations;
 mod money;
 mod overrides;
+mod period;
 mod portfolio;
 mod sectors;
 mod settings;
@@ -51,8 +52,10 @@ pub use import::{
     ReportTransaction, TypeCount,
 };
 pub use money::{Currency, Money};
+pub use period::{PeriodRange, PeriodReturn};
 pub use portfolio::{
-    CashBalance, PortfolioQuery, PortfolioSummary, TotalReturn, ValueHistory, ValuePoint,
+    CashBalance, PeriodReturns, PortfolioQuery, PortfolioSummary, TotalReturn, ValueHistory,
+    ValuePoint,
 };
 pub use rusqlite;
 pub use rust_decimal::Decimal;
