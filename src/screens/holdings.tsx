@@ -415,7 +415,22 @@ const updatedFormat = new Intl.DateTimeFormat(undefined, {
   timeStyle: "short",
 })
 
-/** Latest close of the chosen Listing, with "updated · source". */
+const closeDateFormat = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+})
+
+/** An exchange-local ISO date (`2026-12-04`), formatted without a time zone shift. */
+function formatCloseDate(iso: string) {
+  const [year, month, day] = iso.split("-").map(Number)
+  return closeDateFormat.format(new Date(year, month - 1, day))
+}
+
+/**
+ * Latest close of the chosen Listing, with "Close <trading day> · source".
+ * The close is the official end-of-session price, not the latest trade a
+ * broker may show; when it was fetched is in the tooltip.
+ */
 function PriceCell({ valuation }: { valuation?: Valuation | null }) {
   if (!valuation) {
     return <TableCell className="text-right text-muted-foreground">—</TableCell>
@@ -426,7 +441,7 @@ function PriceCell({ valuation }: { valuation?: Valuation | null }) {
     <TableCell className="text-right tabular-nums">
       <div
         className="flex flex-col"
-        title={`Close of ${price.date} on ${valuation.ticker} (${valuation.exchange})`}
+        title={`Close of ${price.date} on ${valuation.ticker} (${valuation.exchange}), fetched ${updated}`}
       >
         <span className="inline-flex items-center justify-end gap-1">
           {price.stale ? (
@@ -443,7 +458,7 @@ function PriceCell({ valuation }: { valuation?: Valuation | null }) {
           {formatMoney(price.close)}
         </span>
         <span className="text-xs text-muted-foreground">
-          {updated} · {price.source}
+          Close {formatCloseDate(price.date)} · {price.source}
         </span>
       </div>
     </TableCell>
