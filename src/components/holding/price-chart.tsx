@@ -15,7 +15,19 @@ import {
   type HoldingDetail,
   type PriceHistory,
 } from "@/api/holding-detail"
-import { formatPercent, signTone } from "@/api/money"
+import { z } from "zod"
+
+import {
+  formatMoney,
+  formatPercent,
+  MoneySchema,
+  signTone,
+  type Money,
+} from "@/api/money"
+import {
+  transactionTypeColors,
+  transactionTypeLabels,
+} from "@/api/transactions"
 import type { PeriodRange } from "@/api/portfolio"
 import { SignedAmount } from "@/components/dashboard/figures"
 import { TooltipRow } from "@/components/dashboard/value-chart"
@@ -50,6 +62,16 @@ const chartConfig = {
 interface Row {
   date: string
   close: number
+  /** Buys and Sells shown on this day's close. */
+  trades?: TradeNote[]
+}
+
+interface TradeNote {
+  side: "buy" | "sell"
+  /** The Trade's own date; differs from the row's on a non-trading day. */
+  date: string
+  quantity: string
+  price: Money
 }
 
 interface Marker {
@@ -57,6 +79,17 @@ interface Marker {
   close: number
   side: "buy" | "sell"
 }
+
+const Y_AXIS_WIDTH = 80
+
+/** How far from a marker, in pixels, hovering still shows its Trades. */
+const HOVER_REACH_PX = 8
+
+const TradeDetailsSchema = z.object({
+  kind: z.literal("trade"),
+  quantity: z.string(),
+  price: MoneySchema,
+})
 
 type FetchState =
   | { status: "fetching" }
@@ -121,7 +154,7 @@ export function PriceChart({ detail }: { detail: HoldingDetail }) {
   const rows: Row[] = (history?.closes ?? [])
     .filter((c) => !from || c.date >= from)
     .map((c) => ({ date: c.date, close: Number(c.close) }))
-  const markers = tradeMarkers(detail, rows)
+  const markers = placeTrades(detail, rows)
   const averageCost = detail.holding.closed
     ? undefined
     : detail.holding.trading?.averageCost
@@ -131,6 +164,20 @@ export function PriceChart({ detail }: { detail: HoldingDetail }) {
   const axis = currencyFormat(currency, 2)
   const fillId = `price-fill-${useId().replace(/:/g, "")}`
   const items = rangeItems(detail.returns, false)
+  // The plot's width, so hovering near a marker shows its Trades too: over
+  // years of closes one pixel covers several days.
+  const [width, setWidth] = useState(0)
+  const measure = (node: HTMLDivElement | null) => {
+    if (!node) return
+    const observer = new ResizeObserver(([entry]) =>
+      setWidth(entry.contentRect.width)
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }
+  const reach = Math.ceil(
+    (rows.length / Math.max(width - Y_AXIS_WIDTH, 1)) * HOVER_REACH_PX
+  )
 
   return (
     <section className="flex flex-col border-t px-sheet py-6">
@@ -147,8 +194,8 @@ export function PriceChart({ detail }: { detail: HoldingDetail }) {
             </span>
             {markers.length > 0 ? (
               <>
-                <Legend className="bg-positive" label="Buy" />
-                <Legend className="bg-negative" label="Sell" />
+                <Legend className="bg-tx-buy" label="Buy" />
+                <Legend className="bg-tx-sell" label="Sell" />
               </>
             ) : null}
             {showAverage ? (
@@ -203,6 +250,7 @@ export function PriceChart({ detail }: { detail: HoldingDetail }) {
         </div>
       ) : (
         <ChartContainer
+          ref={measure}
           config={chartConfig}
           className="aspect-auto h-64 w-full"
         >
@@ -232,7 +280,7 @@ export function PriceChart({ detail }: { detail: HoldingDetail }) {
             <YAxis
               tickLine={false}
               axisLine={false}
-              width={80}
+              width={Y_AXIS_WIDTH}
               domain={["auto", "auto"]}
               tickFormatter={(v: number) => axis.format(v)}
             />
@@ -243,13 +291,26 @@ export function PriceChart({ detail }: { detail: HoldingDetail }) {
                   labelFormatter={(label) =>
                     longDate.format(parseIso(String(label)))
                   }
-                  formatter={(value, _name, item) => (
-                    <TooltipRow
-                      label="Close"
-                      color={item.color}
-                      value={axis.format(Number(value))}
-                    />
-                  )}
+                  formatter={(value, _name, item) => {
+                    const row = item.payload as Row
+                    return (
+                      <div className="flex w-full flex-col gap-1">
+                        <TooltipRow
+                          label="Close"
+                          color={item.color}
+                          value={axis.format(Number(value))}
+                        />
+                        {tradesNear(rows, row.date, reach).map((trade, i) => (
+                          <TooltipRow
+                            key={i}
+                            label={tradeLabel(trade, row.date)}
+                            color={transactionTypeColors[trade.side]}
+                            value={formatMoney(trade.price)}
+                          />
+                        ))}
+                      </div>
+                    )
+                  }}
                 />
               }
             />
@@ -276,7 +337,7 @@ export function PriceChart({ detail }: { detail: HoldingDetail }) {
                 x={m.date}
                 y={m.close}
                 r={4}
-                fill={m.side === "buy" ? "var(--positive)" : "var(--negative)"}
+                fill={transactionTypeColors[m.side]}
                 stroke="var(--background)"
                 strokeWidth={1.5}
               />
@@ -311,12 +372,14 @@ function Legend({ className, label }: { className: string; label: string }) {
 
 /**
  * A marker per day with a Buy or Sell, on the close shown for that day (the
- * last close on or before it), within the rows shown.
+ * last close on or before it), within the rows shown. Each Trade is also
+ * noted on its row, for the tooltip.
  */
-function tradeMarkers(detail: HoldingDetail, rows: readonly Row[]): Marker[] {
+function placeTrades(detail: HoldingDetail, rows: Row[]): Marker[] {
   if (rows.length === 0) return []
   const markers = new Map<string, Marker>()
-  for (const t of detail.transactions) {
+  // Oldest first, so a day's Trades read in order.
+  for (const t of [...detail.transactions].reverse()) {
     if (t.transactionType !== "buy" && t.transactionType !== "sell") continue
     if (t.date < rows[0].date) continue
     const row = rows[lastOnOrBefore(rows, t.date)]
@@ -326,8 +389,44 @@ function tradeMarkers(detail: HoldingDetail, rows: readonly Row[]): Marker[] {
       close: row.close,
       side: t.transactionType,
     })
+    const details = TradeDetailsSchema.safeParse(t.details)
+    if (details.success) {
+      row.trades = [
+        ...(row.trades ?? []),
+        {
+          side: t.transactionType,
+          date: t.date,
+          quantity: details.data.quantity,
+          price: details.data.price,
+        },
+      ]
+    }
   }
   return [...markers.values()]
+}
+
+/** The Trades noted within `reach` rows of the row dated `date`. */
+function tradesNear(rows: readonly Row[], date: string, reach: number) {
+  const at = lastOnOrBefore(rows, date)
+  return rows
+    .slice(Math.max(at - reach, 0), at + reach + 1)
+    .flatMap((row) => row.trades ?? [])
+}
+
+const quantityFormat = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 20,
+})
+
+/** "Buy 10 @", or "Sell 5 on 14 Mar @" when traded on a non-trading day. */
+function tradeLabel(trade: TradeNote, rowDate: string) {
+  const quantity = quantityFormat.format(
+    trade.quantity as Intl.StringNumericLiteral
+  )
+  const on =
+    trade.date === rowDate
+      ? ""
+      : ` on ${shortDate.format(parseIso(trade.date))}`
+  return `${transactionTypeLabels[trade.side]} ${quantity}${on} @`
 }
 
 /** Index of the last row dated on or before `date` (rows oldest first). */
