@@ -356,9 +356,11 @@ fn store_resolution(tx: &SqlTransaction<'_>, r: &Resolution) -> Result<()> {
     Ok(())
 }
 
-/// Appends closes (existing dates are kept) and records the Listing's
-/// currency as the provider reports it. Returns the number of closes added.
-/// `source` names the provider and whether its closes are split-adjusted.
+/// Stores closes and records the Listing's currency as the provider reports
+/// it. A close for a date already stored replaces it: a refresh asks again
+/// for the latest stored day, whose close may have been a live bar or come
+/// from another provider. Returns the number of dates added. `source` names
+/// the provider and whether its closes are split-adjusted.
 fn store_prices(
     tx: &SqlTransaction<'_>,
     listing: i64,
@@ -369,20 +371,29 @@ fn store_prices(
     let currency = series.currency.to_string();
     let mut added = 0;
     for close in &series.closes {
-        added += tx.execute(
-            "INSERT OR IGNORE INTO prices
-                (listing_id, date, close, currency, source, fetched_at, split_adjusted)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                listing,
-                close.date.to_string(),
-                close.close.to_string(),
-                currency,
-                source,
-                fetched_at,
-                split_adjusted
-            ],
+        let row = params![
+            listing,
+            close.date.to_string(),
+            close.close.to_string(),
+            currency,
+            source,
+            fetched_at,
+            split_adjusted
+        ];
+        let replaced = tx.execute(
+            "UPDATE prices SET close = ?3, currency = ?4, source = ?5, fetched_at = ?6,
+                split_adjusted = ?7
+             WHERE listing_id = ?1 AND date = ?2",
+            row,
         )?;
+        if replaced == 0 {
+            added += tx.execute(
+                "INSERT INTO prices
+                    (listing_id, date, close, currency, source, fetched_at, split_adjusted)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                row,
+            )?;
+        }
     }
     tx.execute(
         "UPDATE listings SET currency = ?2, price_error = NULL WHERE id = ?1",
@@ -601,8 +612,10 @@ impl Plan {
 /// day its closes are covered from, as an Import may add Trades older than
 /// the closes stored so far (e.g. of another Account). A `closed` Holding
 /// counts the days fetched without a close (a sale on a holiday) as
-/// covered; an open one asks again after its latest stored close, as the
-/// closes of the latest days may not be published yet.
+/// covered; an open one asks again from its latest stored close on, as the
+/// closes of the latest days may not be published yet and the latest one
+/// may be a live bar of a session still trading (Yahoo serves one) or a
+/// close from a provider no longer asked first.
 fn missing_ranges(
     listing: &Cand,
     first_trade: NaiveDate,
@@ -612,7 +625,7 @@ fn missing_ranges(
     let covered_to = if closed {
         listing.covered_to
     } else {
-        listing.last_price
+        listing.last_price.map(|d| d - chrono::Days::new(1))
     };
     let ranges = match (listing.covered_from, covered_to) {
         (Some(covered), Some(last)) => vec![

@@ -425,12 +425,34 @@ fn refresh_fetches_only_missing_days() {
         (listing.exchange.as_str(), listing.ticker.as_str()),
         ("NA", "ACME")
     );
-    assert_eq!((from, to), (date("2026-11-26"), date("2026-11-30")));
+    // Again from the latest stored close on, which may have been a live bar.
+    assert_eq!((from, to), (date("2026-11-25"), date("2026-11-30")));
     assert_eq!(report.prices_added, 1);
     let v = holding(&w.spectra, ACME).valuation.unwrap();
     assert_eq!(
         (v.price.date, v.price.close),
         (date("2026-11-27"), money("51", "EUR"))
+    );
+}
+
+#[test]
+fn the_latest_stored_close_is_replaced_by_the_next_refresh() {
+    let w = world();
+    // A live bar during the session of 2026-11-26.
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-26"), "50.10");
+    refresh(&w.spectra, "2026-11-26", false);
+
+    // The session's final close, published after the live bar was stored
+    // (served after it, so it is the one kept).
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-26"), "50.25");
+    let report = refresh(&w.spectra, "2026-11-27", false);
+    assert_eq!(report.prices_added, 0);
+    let v = holding(&w.spectra, ACME).valuation.unwrap();
+    assert_eq!(
+        (v.price.date, v.price.close),
+        (date("2026-11-26"), money("50.25", "EUR"))
     );
 }
 
@@ -764,7 +786,7 @@ fn an_import_with_trades_before_the_stored_closes_backfills_the_missing_range() 
         ranges,
         [
             (date("2026-10-01"), date("2026-11-01")),
-            (date("2026-11-03"), date("2026-11-27")),
+            (date("2026-11-02"), date("2026-11-27")),
         ]
     );
     assert_eq!(report.prices_added, 2);
@@ -792,8 +814,8 @@ fn a_backfilled_range_is_not_fetched_again_even_without_a_close_on_the_first_tra
     assert_eq!(
         later,
         [
-            (date("2026-11-03"), date("2026-11-28")),
-            (date("2026-11-03"), date("2026-11-28")),
+            (date("2026-11-02"), date("2026-11-28")),
+            (date("2026-11-02"), date("2026-11-28")),
         ]
     );
 }
