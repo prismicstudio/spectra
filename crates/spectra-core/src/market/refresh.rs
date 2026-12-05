@@ -59,9 +59,6 @@ pub struct RefreshReport {
     /// FX reference rates added.
     pub rates_added: usize,
     pub failures: Vec<RefreshFailure>,
-    /// Providers that rejected their key and are skipped for the rest of
-    /// the session (e.g. `EODHD`); a fallback answered instead.
-    pub disabled_sources: Vec<String>,
 }
 
 /// A provider failure; the last known data stays in use.
@@ -80,6 +77,11 @@ impl Spectra {
     pub fn with_providers(mut self, providers: Providers) -> Self {
         self.providers = std::sync::Arc::new(providers);
         self
+    }
+
+    /// Uses the keyless providers (ADR 0006) on `http`.
+    pub fn configure_providers(&mut self, http: std::sync::Arc<dyn super::HttpClient>) {
+        self.providers = std::sync::Arc::new(Providers::keyless(http));
     }
 
     /// Resolves new ISINs, chooses Listings and fetches missing daily closes
@@ -246,7 +248,6 @@ impl Spectra {
             skipped: fetched.skipped,
             offline: fetched.offline,
             failures: fetched.failures,
-            disabled_sources: fetched.disabled_sources,
             ..RefreshReport::default()
         };
         if fetched.skipped {
@@ -282,29 +283,16 @@ impl Spectra {
                 .optional()?;
             let Some(id) = id else { continue };
             match price.result {
-                Ok(((series, split_adjusted), source)) => {
-                    report.prices_added += store_prices(
+                Ok((series, source)) => {
+                    report.prices_added += store_fetched(
                         &tx,
                         id,
                         &series,
-                        (source, split_adjusted),
+                        source,
                         &price.fetched_at,
+                        (price.from, price.to),
+                        fetched.today,
                     )?;
-                    tx.execute(
-                        "UPDATE listings SET closes_from = MIN(COALESCE(closes_from, ?2), ?2)
-                         WHERE id = ?1",
-                        params![id, price.from.to_string()],
-                    )?;
-                    // Today's close may not be published yet: count only
-                    // the days already over as covered.
-                    let covered_to = price.to.min(fetched.today - chrono::Days::new(1));
-                    if covered_to >= price.from {
-                        tx.execute(
-                            "UPDATE listings SET closes_to = MAX(COALESCE(closes_to, ?2), ?2)
-                             WHERE id = ?1",
-                            params![id, covered_to.to_string()],
-                        )?;
-                    }
                 }
                 Err(message) => {
                     tx.execute(
@@ -356,16 +344,44 @@ fn store_resolution(tx: &SqlTransaction<'_>, r: &Resolution) -> Result<()> {
     Ok(())
 }
 
+/// Stores the closes a successful fetch of `from..=to` returned and marks
+/// the Listing's closes complete over that range (`closes_from`,
+/// `closes_to`). Returns the number of dates added.
+pub(super) fn store_fetched(
+    tx: &SqlTransaction<'_>,
+    listing: i64,
+    series: &PriceSeries,
+    source: &str,
+    fetched_at: &str,
+    (from, to): (NaiveDate, NaiveDate),
+    today: NaiveDate,
+) -> Result<usize> {
+    let added = store_prices(tx, listing, series, source, fetched_at)?;
+    tx.execute(
+        "UPDATE listings SET closes_from = MIN(COALESCE(closes_from, ?2), ?2) WHERE id = ?1",
+        params![listing, from.to_string()],
+    )?;
+    // Today's close may not be published yet: count only the days already
+    // over as covered.
+    let covered_to = to.min(today - chrono::Days::new(1));
+    if covered_to >= from {
+        tx.execute(
+            "UPDATE listings SET closes_to = MAX(COALESCE(closes_to, ?2), ?2) WHERE id = ?1",
+            params![listing, covered_to.to_string()],
+        )?;
+    }
+    Ok(added)
+}
+
 /// Stores closes and records the Listing's currency as the provider reports
 /// it. A close for a date already stored replaces it: a refresh asks again
 /// for the latest stored day, whose close may have been a live bar or come
-/// from another provider. Returns the number of dates added. `source` names
-/// the provider and whether its closes are split-adjusted.
+/// from another provider. Returns the number of dates added.
 fn store_prices(
     tx: &SqlTransaction<'_>,
     listing: i64,
     series: &PriceSeries,
-    (source, split_adjusted): (&str, bool),
+    source: &str,
     fetched_at: &str,
 ) -> Result<usize> {
     let currency = series.currency.to_string();
@@ -377,20 +393,17 @@ fn store_prices(
             close.close.to_string(),
             currency,
             source,
-            fetched_at,
-            split_adjusted
+            fetched_at
         ];
         let replaced = tx.execute(
-            "UPDATE prices SET close = ?3, currency = ?4, source = ?5, fetched_at = ?6,
-                split_adjusted = ?7
+            "UPDATE prices SET close = ?3, currency = ?4, source = ?5, fetched_at = ?6
              WHERE listing_id = ?1 AND date = ?2",
             row,
         )?;
         if replaced == 0 {
             added += tx.execute(
-                "INSERT INTO prices
-                    (listing_id, date, close, currency, source, fetched_at, split_adjusted)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO prices (listing_id, date, close, currency, source, fetched_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 row,
             )?;
         }
@@ -470,8 +483,8 @@ struct PriceFetch {
     isin: String,
     listing: ListingRef,
     fetched_at: String,
-    /// The closes, whether they are split-adjusted, and their source.
-    result: std::result::Result<((PriceSeries, bool), &'static str), String>,
+    /// The closes and their source.
+    result: std::result::Result<(PriceSeries, &'static str), String>,
 }
 
 pub(crate) struct Fetched {
@@ -486,7 +499,6 @@ pub(crate) struct Fetched {
     choices: Vec<(String, String, String)>,
     prices: Vec<PriceFetch>,
     failures: Vec<RefreshFailure>,
-    disabled_sources: Vec<String>,
 }
 
 fn describe(errors: &[(&'static str, ProviderError)]) -> (String, String) {
@@ -516,7 +528,6 @@ impl Plan {
             choices: Vec::new(),
             prices: Vec::new(),
             failures: Vec::new(),
-            disabled_sources: Vec::new(),
         };
         if self.skipped {
             return fetched;
@@ -573,10 +584,7 @@ impl Plan {
             for (from, to) in missing_ranges(listing, planned.first_trade, to, closed) {
                 let result = providers
                     .prices
-                    .first(|p| {
-                        p.daily_closes(&reference, from, to)
-                            .map(|series| (series, p.split_adjusted()))
-                    })
+                    .first(|p| p.daily_closes(&reference, from, to))
                     .map_err(|errors| {
                         let (source, message) = describe(&errors);
                         fetched.failures.push(RefreshFailure {
@@ -596,13 +604,6 @@ impl Plan {
                 });
             }
         }
-        fetched.disabled_sources = providers
-            .resolvers
-            .disabled()
-            .chain(providers.prices.disabled())
-            .chain(providers.fx.disabled())
-            .map(String::from)
-            .collect();
         fetched
     }
 }
@@ -666,7 +667,7 @@ fn resolve(
         .collect();
     let mut errors: BTreeMap<String, Vec<(&'static str, ProviderError)>> = BTreeMap::new();
     let mut found = BTreeMap::new();
-    for slot in providers.resolvers.enabled() {
+    for slot in providers.resolvers.slots() {
         if remaining.is_empty() {
             break;
         }
@@ -685,7 +686,6 @@ fn resolve(
                     });
                 }
                 Err(error) => {
-                    slot.note(&error);
                     errors
                         .entry(isin.clone())
                         .or_default()

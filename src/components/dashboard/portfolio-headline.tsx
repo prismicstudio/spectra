@@ -1,17 +1,25 @@
 import { formatMoney, formatPercent, signTone } from "@/api/money"
-import { portfolioSummary } from "@/api/portfolio"
+import { portfolioReturns, portfolioSummary } from "@/api/portfolio"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMarketBound } from "@/hooks/use-market-bound"
+import {
+  describePeriod,
+  periodOf,
+  seriesStart,
+  useDashboardRange,
+} from "@/lib/period"
 import { LoadError, Notice } from "@/components/status-message"
 
 import { FiguresPending, SignedAmount, Unknown } from "./figures"
 import { SpectrumBar } from "./spectrum-bar"
 
 const loadSummary = () => portfolioSummary()
+const loadReturns = () => portfolioReturns()
 
 /**
- * Dashboard widget: the Portfolio value set large, the total return beside
- * it, and the whole allocation as one spectrum bar underneath.
+ * Dashboard widget: the Portfolio value set large, the Period Return of the
+ * range selected on the value chart beside it, and the whole allocation as
+ * one spectrum bar underneath.
  */
 export function PortfolioHeadline() {
   return (
@@ -24,6 +32,10 @@ export function PortfolioHeadline() {
 
 function ValueHeadline() {
   const { data, error, pending } = useMarketBound(loadSummary)
+  const { data: returns } = useMarketBound(loadReturns)
+  const range = useDashboardRange()
+  const period = periodOf(returns?.returns, range)
+  const start = returns ? seriesStart(returns.returns) : undefined
 
   if (error) {
     return <LoadError what="the Portfolio value" error={error} />
@@ -47,18 +59,27 @@ function ValueHeadline() {
                 <Unknown className="h-11 w-64 align-baseline" />
               )}
             </span>
-            <span className="text-[15px] font-medium">
-              <SignedAmount money={data.totalReturn.total} />
-              {data.totalReturn.totalPct !== null && (
-                <span className={signTone(data.totalReturn.totalPct)}>
-                  {" "}
-                  ({formatPercent(data.totalReturn.totalPct, { signed: true })})
+            {period ? (
+              <>
+                <span className="text-[15px] font-medium">
+                  <SignedAmount money={period.gain} />
+                  {period.twrPct !== null && (
+                    <span
+                      className={signTone(period.twrPct)}
+                      title="Time-Weighted Return: leaves out when you added or withdrew money"
+                    >
+                      {" "}
+                      ({formatPercent(period.twrPct, { signed: true })})
+                    </span>
+                  )}
                 </span>
-              )}
-            </span>
-            <span className="text-[13px] text-muted-foreground">
-              total return
-            </span>
+                <span className="text-[13px] text-muted-foreground">
+                  {start ? describePeriod(period, { start }) : null}
+                </span>
+              </>
+            ) : (
+              <Skeleton className="h-4 w-40" />
+            )}
           </div>
           {data.unpriced.length > 0 && !pending && (
             <Notice className="mt-3">

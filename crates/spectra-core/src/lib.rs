@@ -20,6 +20,7 @@ pub mod market;
 pub mod migrations;
 mod money;
 mod overrides;
+mod period;
 mod portfolio;
 mod sectors;
 mod settings;
@@ -51,8 +52,10 @@ pub use import::{
     ReportTransaction, TypeCount,
 };
 pub use money::{Currency, Money};
+pub use period::{PeriodRange, PeriodReturn};
 pub use portfolio::{
-    CashBalance, PortfolioQuery, PortfolioSummary, TotalReturn, ValueHistory, ValuePoint,
+    CashBalance, PeriodReturns, PortfolioQuery, PortfolioSummary, TotalReturn, ValueHistory,
+    ValuePoint,
 };
 pub use rusqlite;
 pub use rust_decimal::Decimal;
@@ -67,9 +70,6 @@ pub use transactions::{
 pub struct Spectra {
     conn: Connection,
     providers: std::sync::Arc<market::Providers>,
-    /// What [`Spectra::configure_providers`] builds providers on; `None`
-    /// keeps the providers as given (tests).
-    http: Option<std::sync::Arc<dyn market::HttpClient>>,
     extensions: Vec<Box<dyn Extension>>,
 }
 
@@ -105,7 +105,6 @@ impl Spectra {
         let spectra = Self {
             conn,
             providers: Default::default(),
-            http: None,
             extensions,
         };
         spectra.rederive_if_rules_changed()?;

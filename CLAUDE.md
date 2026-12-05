@@ -13,3 +13,7 @@ Default five-role vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `
 ### Domain docs
 
 Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
+
+### Pull requests
+
+PR titles follow Conventional Commits, like the commit messages: `type(scope)!: summary` (e.g. `feat(core): …`, `fix: …`). Use the dominant type of the branch, and `!` when any commit is breaking. Write the summary in lowercase, glossary terms included (`period returns`, not `Period Returns`); capitalize only abbreviations and product or brand names (`EODHD`, `Yahoo`).

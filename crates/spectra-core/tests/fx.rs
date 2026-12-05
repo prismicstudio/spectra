@@ -270,7 +270,7 @@ fn offline_mode_sends_no_request_with_the_keyless_providers() {
     let http = Arc::new(RecordedHttp::new().respond(200, "{}"));
     // As the app builds them: the configured chain (keyless + FX).
     let mut spectra = Spectra::open_in_memory().unwrap();
-    spectra.configure_providers(http.clone()).unwrap();
+    spectra.configure_providers(http.clone());
     let account = spectra.create_account("DEGIRO").unwrap().id;
     import(
         &spectra,

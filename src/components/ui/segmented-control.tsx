@@ -5,6 +5,9 @@ import { cn } from "cn"
 export interface SegmentedItem<T extends string> {
   value: T
   label: string
+  /** Shown but not selectable, with `title` saying why. */
+  disabled?: boolean
+  title?: string
 }
 
 /**
@@ -51,8 +54,10 @@ export function SegmentedControl<T extends string>({
         <Toggle
           key={item.value}
           value={item.value}
+          disabled={item.disabled}
+          title={item.title}
           className={cn(
-            "whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 data-pressed:font-medium data-pressed:text-foreground",
+            "whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 data-pressed:font-medium data-pressed:text-foreground data-disabled:cursor-default data-disabled:opacity-40 data-disabled:hover:text-muted-foreground",
             variant === "track"
               ? "h-6 rounded-[5px] px-2.5 data-pressed:bg-background data-pressed:shadow-[0_0_0_1px_var(--border)]"
               : "h-7 rounded-md px-2.5 data-pressed:bg-secondary"

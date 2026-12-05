@@ -116,6 +116,8 @@ Allow manual overrides for all metadata. Users of portfolio trackers commonly cl
 
 ## 7. Recommended default stack
 
+> **Superseded for prices:** Spectra uses keyless sources only. The optional EODHD price provider recommended below was built and then removed; see ADR 0006 for why. The table is kept as research.
+
 | Need | Default (keyless) | Optional user key | Fallback |
 |---|---|---|---|
 | ISIN → listing | OpenFIGI (keyless; a free OpenFIGI key raises limits 10×) | EODHD search | Yahoo search; manual entry |

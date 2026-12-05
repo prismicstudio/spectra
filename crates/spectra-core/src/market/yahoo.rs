@@ -45,11 +45,6 @@ impl PriceProvider for Yahoo {
         "Yahoo"
     }
 
-    /// The chart's `close` is adjusted for splits (not for dividends).
-    fn split_adjusted(&self) -> bool {
-        true
-    }
-
     fn daily_closes(
         &self,
         listing: &ListingRef,

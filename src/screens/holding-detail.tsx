@@ -10,6 +10,7 @@ import {
 } from "@/api/holding-detail"
 import { setListingOverride, type Listing } from "@/api/market"
 import { formatMoney, formatPercent, signTone, type Money } from "@/api/money"
+import { PriceChart } from "@/components/holding/price-chart"
 import { LoadError } from "@/components/status-message"
 import { QuantityWarning } from "@/components/quantity-warning"
 import { TransactionTypeChip } from "@/components/transaction-type-chip"
@@ -181,6 +182,8 @@ function DetailView({
           }
         />
       </dl>
+
+      <PriceChart key={holding.instrument.isin} detail={detail} />
 
       <ListingCard isin={holding.instrument.isin} listings={detail.listings} />
 

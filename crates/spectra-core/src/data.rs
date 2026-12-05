@@ -99,8 +99,7 @@ impl Spectra {
             }
         }
         crate::overrides::drop_pending_overrides(&self.conn, None)?;
-        self.rederive_if_rules_changed()?;
-        self.rebuild_providers()
+        self.rederive_if_rules_changed()
     }
 
     /// Deletes the Import `id` with its Raw Rows, and re-derives its Account's
@@ -164,6 +163,6 @@ impl Spectra {
             )?;
         }
         tx.commit()?;
-        self.rebuild_providers()
+        Ok(())
     }
 }

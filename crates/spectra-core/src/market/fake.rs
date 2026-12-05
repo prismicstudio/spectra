@@ -135,7 +135,6 @@ pub struct FakePrices {
     series: Mutex<BTreeMap<(String, String), Series>>,
     failure: Mutex<Option<ProviderError>>,
     calls: Mutex<Vec<(ListingRef, NaiveDate, NaiveDate)>>,
-    split_adjusted: bool,
 }
 
 impl FakePrices {
@@ -145,15 +144,7 @@ impl FakePrices {
             series: Mutex::default(),
             failure: Mutex::default(),
             calls: Mutex::default(),
-            split_adjusted: false,
         }
-    }
-
-    /// Reports its closes as split-adjusted, like Yahoo's (the closes given
-    /// are served as they are).
-    pub fn split_adjusted(mut self) -> Self {
-        self.split_adjusted = true;
-        self
     }
 
     /// Adds a close for a Listing.
@@ -190,10 +181,6 @@ impl FakePrices {
 impl PriceProvider for FakePrices {
     fn source(&self) -> &'static str {
         self.source
-    }
-
-    fn split_adjusted(&self) -> bool {
-        self.split_adjusted
     }
 
     fn daily_closes(

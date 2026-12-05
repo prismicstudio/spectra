@@ -6,13 +6,14 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use spectra_core::market::{
-    ListingId, MarketSettings, PriceProviderOrder, RefreshReport, RefreshRequest, UreqClient,
+    HistoryFetch, ListingId, PriceHistory, RefreshReport, RefreshRequest, UreqClient,
 };
 use spectra_core::{
     Account, AccountId, Allocation, AllocationQuery, Currency, DividendQuery, DividendSummary,
     Holding, HoldingDetail, HoldingDetailQuery, HoldingQuery, ImportFile, ImportId, ImportReport,
-    ImportSummary, ImportTarget, PortfolioQuery, PortfolioSummary, RawRow, RawRowId, Settings,
-    Spectra, Transaction, TransactionQuery, TransactionType, ValueHistory,
+    ImportSummary, ImportTarget, NaiveDate, PeriodReturns, PortfolioQuery, PortfolioSummary,
+    RawRow, RawRowId, Settings, Spectra, Transaction, TransactionQuery, TransactionType,
+    ValueHistory,
 };
 use tauri::State;
 
@@ -100,24 +101,23 @@ pub(crate) fn core_commands<R: tauri::Runtime>() -> crate::CommandSet<R> {
         allocation,
         portfolio_summary,
         value_history,
+        portfolio_returns,
         refresh_market_data,
         holding_detail,
+        price_history,
+        fetch_price_history,
         set_listing_override,
         set_sector,
         list_sectors,
-        market_settings,
-        set_eodhd_key,
-        set_price_provider_order,
         settings,
         set_base_currency,
         set_offline_mode,
     ]
 }
 
-/// Builds the market-data providers on the real HTTP client, once on open;
-/// the facade rebuilds them whenever their settings change.
-pub fn configure_providers(spectra: &mut Spectra) -> spectra_core::Result<()> {
-    spectra.configure_providers(Arc::new(UreqClient::default()))
+/// Builds the keyless market-data providers on the real HTTP client.
+pub fn configure_providers(spectra: &mut Spectra) {
+    spectra.configure_providers(Arc::new(UreqClient::default()));
 }
 
 #[tauri::command]
@@ -270,6 +270,14 @@ pub fn value_history(core: State<'_, Core>, query: PortfolioQuery) -> CommandRes
 }
 
 #[tauri::command]
+pub fn portfolio_returns(
+    core: State<'_, Core>,
+    query: PortfolioQuery,
+) -> CommandResult<PeriodReturns> {
+    core.with(|s| s.portfolio_returns(&query))
+}
+
+#[tauri::command]
 pub fn allocation(core: State<'_, Core>, query: AllocationQuery) -> CommandResult<Allocation> {
     core.with(|s| s.allocation(&query))
 }
@@ -281,6 +289,25 @@ pub fn holding_detail(
     isin: String,
 ) -> CommandResult<HoldingDetail> {
     core.with(|s| s.holding_detail(&HoldingDetailQuery::now(account, isin)))
+}
+
+#[tauri::command]
+pub fn price_history(
+    core: State<'_, Core>,
+    isin: String,
+    today: NaiveDate,
+) -> CommandResult<PriceHistory> {
+    core.with(|s| s.price_history(&isin, today))
+}
+
+/// Runs off the main thread; the database lock is released while fetching.
+#[tauri::command(async)]
+pub fn fetch_price_history(
+    core: State<'_, Core>,
+    isin: String,
+    today: NaiveDate,
+) -> CommandResult<HistoryFetch> {
+    Spectra::fetch_price_history_shared(&core.0, &isin, today).map_err(CommandError::from)
 }
 
 /// Sets (or with `None` clears) the Listing override, then refreshes so the
@@ -313,25 +340,6 @@ pub fn list_sectors(core: State<'_, Core>) -> CommandResult<Vec<String>> {
 #[tauri::command(async)]
 pub fn refresh_market_data(core: State<'_, Core>, force: bool) -> CommandResult<RefreshReport> {
     Spectra::refresh_shared(&core.0, &RefreshRequest::now(force)).map_err(CommandError::from)
-}
-
-#[tauri::command]
-pub fn market_settings(core: State<'_, Core>) -> CommandResult<MarketSettings> {
-    core.with(|s| s.market_settings())
-}
-
-/// Stores or clears the user's EODHD key; never logged or returned.
-#[tauri::command]
-pub fn set_eodhd_key(core: State<'_, Core>, key: Option<String>) -> CommandResult<()> {
-    core.with_mut(|s| s.set_eodhd_key(key.as_deref()))
-}
-
-#[tauri::command]
-pub fn set_price_provider_order(
-    core: State<'_, Core>,
-    order: PriceProviderOrder,
-) -> CommandResult<()> {
-    core.with_mut(|s| s.set_price_provider_order(order))
 }
 
 #[tauri::command]

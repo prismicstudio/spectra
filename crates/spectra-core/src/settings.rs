@@ -1,7 +1,8 @@
 //! User settings: the Base Currency and Offline Mode, stored as key/value
-//! rows in `settings` (shared with the market-data settings); a missing key
-//! means the default.
+//! rows in `settings` (also used for internal state such as the derivation
+//! rules version); a missing key means the default.
 
+use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 
 use crate::{Currency, Error, Result, Spectra};
@@ -62,5 +63,28 @@ impl Spectra {
     /// Turns Offline Mode on or off.
     pub fn set_offline_mode(&self, offline: bool) -> Result<()> {
         self.set_setting(OFFLINE_MODE, Some(if offline { "true" } else { "false" }))
+    }
+
+    pub(crate) fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()?)
+    }
+
+    pub(crate) fn set_setting(&self, key: &str, value: Option<&str>) -> Result<()> {
+        match value {
+            Some(value) => self.conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM settings WHERE key = ?1", [key])?,
+        };
+        Ok(())
     }
 }

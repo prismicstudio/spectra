@@ -33,7 +33,7 @@ it cannot classify lands in a review list where you choose the type yourself.
 - **Market data without accounts or keys.** Prices and exchange rates come from
   keyless public sources. Only instrument identifiers (ISINs, tickers),
   currencies and dates are sent, never your quantities, amounts or account
-  details. You can add your own API key for an optional provider.
+  details.
 - **Offline Mode** blocks every network request. The app keeps working with the
   last known prices.
 - **Open source** under the [AGPL-3.0](LICENSE), so you can check all of the

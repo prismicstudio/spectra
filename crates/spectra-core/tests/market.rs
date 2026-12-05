@@ -497,18 +497,18 @@ fn a_failing_price_source_keeps_the_last_price_with_a_stale_warning() {
 }
 
 #[test]
-fn prices_fall_back_to_the_next_provider_and_a_rejected_key_disables_one() {
+fn prices_fall_back_to_the_next_provider() {
     let resolver = Arc::new(
         FakeResolver::new("FakeFIGI").with(ACME, vec![listing("NA", "ACME", Some("EUR"))]),
     );
-    let keyed = Arc::new(FakePrices::new("Keyed"));
-    keyed.fail_with(Some(ProviderError::Auth));
+    let first = Arc::new(FakePrices::new("First"));
+    first.fail_with(Some(ProviderError::Unavailable("down".into())));
     let fallback = Arc::new(FakePrices::new("Fallback"));
     fallback.close("NA", "ACME", "EUR", date("2026-11-25"), "50");
     let spectra = Spectra::open_in_memory().unwrap().with_providers(
         Providers::none()
             .with_resolver(resolver)
-            .with_prices(keyed.clone())
+            .with_prices(first.clone())
             .with_prices(fallback.clone()),
     );
     let account = spectra.create_account("DEGIRO").unwrap().id;
@@ -533,7 +533,7 @@ fn prices_fall_back_to_the_next_provider_and_a_rejected_key_disables_one() {
     );
 
     refresh(&spectra, "2026-11-27", false);
-    assert_eq!(keyed.calls().len(), 1, "disabled after the auth failure");
+    assert_eq!(first.calls().len(), 2, "asked first again");
     assert_eq!(fallback.calls().len(), 2);
 }
 

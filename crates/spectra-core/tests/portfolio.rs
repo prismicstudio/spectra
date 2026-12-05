@@ -320,7 +320,8 @@ fn value_history_reconstructs_each_day_with_carried_closes_and_daily_rates() {
         ],
     );
     // ACME has no close on its purchase day (a gap) and none on the 5th.
-    for (day, close) in [("04", "47"), ("06", "48"), ("10", "24"), ("11", "25")] {
+    // Closes before its 2:1 split come halved, as providers split-adjust.
+    for (day, close) in [("04", "23.5"), ("06", "24"), ("10", "24"), ("11", "25")] {
         w.prices
             .close("NA", "ACME", "EUR", date(&format!("2026-11-{day}")), close);
     }
@@ -562,11 +563,11 @@ fn dividend_tax_booked_apart_from_any_dividend_reduces_total_return() {
 }
 
 #[test]
-fn split_adjusted_closes_before_a_split_are_scaled_back_to_the_quantity_then_held() {
+fn closes_before_a_split_are_scaled_back_to_the_quantity_then_held() {
     let resolver =
         Arc::new(FakeResolver::new("FakeFIGI").with(ACME, vec![listing("NA", "ACME", "EUR")]));
     // Like Yahoo: closes before a split come divided by its ratio.
-    let prices = Arc::new(FakePrices::new("FakeQuotes").split_adjusted());
+    let prices = Arc::new(FakePrices::new("FakeQuotes"));
     let spectra = Spectra::open_in_memory().unwrap().with_providers(
         Providers::none()
             .with_resolver(resolver)

@@ -484,15 +484,6 @@ function MarketStatus() {
       </span>
     )
   }
-  const rejected = report.disabledSources
-  if (rejected.length > 0) {
-    return (
-      <Notice>
-        {rejected.join(", ")} rejected your API key and is off for this session;
-        using the fallback. Check the key in Settings.
-      </Notice>
-    )
-  }
   if (report.failures.length === 0) return null
   return (
     <span

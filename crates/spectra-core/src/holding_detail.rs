@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::dividends::{Totals, YieldOnCost, dividend_in_base, yield_on_cost};
 use crate::holdings::ToBase;
 use crate::market::Listing;
+use crate::period::{PeriodReturn, period_returns};
 use crate::{
     AccountId, BaseDividendAmounts, DividendAmounts, Error, Holding, HoldingQuery, Money, Result,
     Spectra, Transaction, TransactionDetails, TransactionQuery,
@@ -22,7 +23,8 @@ pub struct HoldingDetailQuery {
     pub account: Option<AccountId>,
     /// The Holding's current ISIN.
     pub isin: String,
-    /// The day the trailing twelve months of Yield on Cost end on.
+    /// The day the trailing twelve months of Yield on Cost and the Period
+    /// Returns end on.
     pub today: NaiveDate,
 }
 
@@ -74,6 +76,11 @@ pub struct HoldingDetail {
     pub listings: Vec<Listing>,
     /// The user's sector tag on the Instrument (or a previous ISIN of it).
     pub sector: Option<String>,
+    /// The Holding's Period Return over every range, in the Base Currency:
+    /// change in market value minus purchases, plus sales proceeds and Net
+    /// Dividends. A range reaching back before the first Trade is measured
+    /// from the first Trade (`clamped`).
+    pub returns: Vec<PeriodReturn>,
 }
 
 impl Spectra {
@@ -138,7 +145,11 @@ impl Spectra {
                 .map(|d| (d.date, d.base.as_ref().map(|b| b.gross))),
             query.today,
         );
+        let series =
+            self.holding_series(query.account, &isins, &transactions, query.today, &to_base)?;
+        let returns = period_returns(&series, to_base.currency);
         Ok(HoldingDetail {
+            returns,
             holding,
             transactions,
             dividends,
