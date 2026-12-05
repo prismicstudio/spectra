@@ -3,7 +3,8 @@
 //! Every migration belongs to a namespace (`core` for this crate; Extensions get
 //! their own) and is applied at most once, recorded in `schema_migrations`.
 //! Add a new migration by appending to [`CORE`] with the next version number;
-//! never edit or reorder a migration that has shipped.
+//! never edit or reorder a migration that has shipped. (The core history was
+//! reset once, to `0001_initial`, before the first release.)
 
 use rusqlite::{Connection, Transaction, params};
 
@@ -20,63 +21,11 @@ pub struct Migration {
 pub const CORE_NAMESPACE: &str = "core";
 
 /// The core schema, in order.
-pub const CORE: &[Migration] = &[
-    Migration {
-        version: 1,
-        name: "accounts",
-        sql: include_str!("../migrations/0001_accounts.sql"),
-    },
-    Migration {
-        version: 2,
-        name: "imports",
-        sql: include_str!("../migrations/0002_imports.sql"),
-    },
-    Migration {
-        version: 3,
-        name: "overrides",
-        sql: include_str!("../migrations/0003_overrides.sql"),
-    },
-    Migration {
-        version: 4,
-        name: "market_data",
-        sql: include_str!("../migrations/0004_market_data.sql"),
-    },
-    Migration {
-        version: 5,
-        name: "instrument_tags",
-        sql: include_str!("../migrations/0005_instrument_tags.sql"),
-    },
-    Migration {
-        version: 6,
-        name: "settings",
-        sql: include_str!("../migrations/0006_settings.sql"),
-    },
-    Migration {
-        version: 7,
-        name: "fx_rates",
-        sql: include_str!("../migrations/0007_fx_rates.sql"),
-    },
-    Migration {
-        version: 8,
-        name: "split_adjusted_prices",
-        sql: include_str!("../migrations/0008_split_adjusted_prices.sql"),
-    },
-    Migration {
-        version: 9,
-        name: "account_broker",
-        sql: include_str!("../migrations/0009_account_broker.sql"),
-    },
-    Migration {
-        version: 10,
-        name: "listing_closes_from",
-        sql: include_str!("../migrations/0010_listing_closes_from.sql"),
-    },
-    Migration {
-        version: 11,
-        name: "listing_closes_to",
-        sql: include_str!("../migrations/0011_listing_closes_to.sql"),
-    },
-];
+pub const CORE: &[Migration] = &[Migration {
+    version: 1,
+    name: "initial",
+    sql: include_str!("../migrations/0001_initial.sql"),
+}];
 
 /// Applies every migration of `namespace` that has not been applied yet.
 /// Each migration runs in its own transaction, so a failure leaves the

@@ -151,11 +151,6 @@ const services = [
     sent: "Ticker with exchange suffix and a date range",
   },
   {
-    name: "EODHD (only with your own key)",
-    purpose: "Daily closing prices",
-    sent: "Ticker and exchange, a date range and your API key",
-  },
-  {
     name: "European Central Bank",
     purpose: "Euro foreign exchange reference rates",
     sent: "Nothing but the request for the published rates file",

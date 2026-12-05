@@ -12,7 +12,6 @@
 
 mod chain;
 mod ecb;
-mod eodhd;
 mod exchanges;
 pub mod fake;
 mod frankfurter;
@@ -22,7 +21,6 @@ mod listings;
 mod openfigi;
 mod rate_limit;
 mod refresh;
-mod settings;
 mod valuation;
 mod yahoo;
 
@@ -35,22 +33,19 @@ use serde::{Deserialize, Serialize};
 use crate::{Currency, Decimal};
 
 pub use ecb::Ecb;
-pub use eodhd::Eodhd;
 pub use frankfurter::Frankfurter;
 pub use fx::{FxQuote, FxRates};
 pub use http::{HttpClient, HttpRequest, HttpResponse, Method, TransportError, UreqClient};
 pub use listings::{Listing, ListingId};
 pub use openfigi::OpenFigi;
 pub use refresh::{RefreshFailure, RefreshReport, RefreshRequest};
-pub use settings::{MarketSettings, PriceProviderOrder};
 pub use valuation::{BaseValuation, PriceQuote, Valuation};
 pub use yahoo::Yahoo;
 
 use chain::Chain;
 
 /// Why a provider could not answer. The chain falls through to the next
-/// provider on every variant; [`ProviderError::Auth`] also disables the
-/// provider for the rest of the session.
+/// provider on every variant.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProviderError {
     #[error("rate limited")]
@@ -140,14 +135,10 @@ pub struct PriceSeries {
     pub closes: Vec<DailyClose>,
 }
 
-/// Supplies daily closing prices for a Listing.
+/// Supplies daily closing prices for a Listing. Closes before a stock split
+/// come divided by its ratio, as of when they were fetched (as Yahoo's do).
 pub trait PriceProvider: Send + Sync {
     fn source(&self) -> &'static str;
-    /// Whether closes before a stock split come divided by its ratio (as of
-    /// when they were fetched), as Yahoo's do. Raw closes by default.
-    fn split_adjusted(&self) -> bool {
-        false
-    }
     /// Closes for the trading days in `from..=to` (exchange-local dates).
     fn daily_closes(
         &self,

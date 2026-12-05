@@ -126,7 +126,7 @@ impl<R: Runtime> SpectraApp<R> {
             .invoke_handler(extension::combine(sets))
             .setup(move |app| {
                 let mut spectra = open(app, core_extensions)?;
-                commands::configure_providers(&mut spectra)?;
+                commands::configure_providers(&mut spectra);
                 app.manage(Core::new(spectra));
                 Ok(())
             })
@@ -140,8 +140,8 @@ impl SpectraApp<tauri::Wry> {
             .plugin(
                 tauri_plugin_log::Builder::new()
                     // The plugin defaults to Trace for every crate, and the
-                    // HTTP stack logs each request URL at Debug: EODHD's
-                    // key travels in its URL, so it must never be logged.
+                    // HTTP stack logs each request URL at Debug: keep the
+                    // log to the app's own events, never request details.
                     .level(log::LevelFilter::Info)
                     .level_for("ureq", log::LevelFilter::Warn)
                     .level_for("ureq_proto", log::LevelFilter::Warn)

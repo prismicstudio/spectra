@@ -4,7 +4,6 @@ import { ArchiveRestoreIcon, DownloadIcon, Trash2Icon } from "lucide-react"
 
 import { backupDatabase, databasePath, deleteAllData } from "@/api/data"
 import { GeneralSettings, PrivacySettings } from "@/components/general-settings"
-import { MarketDataSettings } from "@/components/market-data-settings"
 import {
   SettingRow,
   SettingRows,
@@ -21,7 +20,6 @@ export function SettingsScreen() {
   return (
     <div className="flex flex-col pb-4">
       <GeneralSettings />
-      <MarketDataSettings />
       <PrivacySettings />
       <DataSection />
     </div>

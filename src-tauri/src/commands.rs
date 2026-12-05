@@ -5,9 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use spectra_core::market::{
-    ListingId, MarketSettings, PriceProviderOrder, RefreshReport, RefreshRequest, UreqClient,
-};
+use spectra_core::market::{ListingId, RefreshReport, RefreshRequest, UreqClient};
 use spectra_core::{
     Account, AccountId, Allocation, AllocationQuery, Currency, DividendQuery, DividendSummary,
     Holding, HoldingDetail, HoldingDetailQuery, HoldingQuery, ImportFile, ImportId, ImportReport,
@@ -105,19 +103,15 @@ pub(crate) fn core_commands<R: tauri::Runtime>() -> crate::CommandSet<R> {
         set_listing_override,
         set_sector,
         list_sectors,
-        market_settings,
-        set_eodhd_key,
-        set_price_provider_order,
         settings,
         set_base_currency,
         set_offline_mode,
     ]
 }
 
-/// Builds the market-data providers on the real HTTP client, once on open;
-/// the facade rebuilds them whenever their settings change.
-pub fn configure_providers(spectra: &mut Spectra) -> spectra_core::Result<()> {
-    spectra.configure_providers(Arc::new(UreqClient::default()))
+/// Builds the keyless market-data providers on the real HTTP client.
+pub fn configure_providers(spectra: &mut Spectra) {
+    spectra.configure_providers(Arc::new(UreqClient::default()));
 }
 
 #[tauri::command]
@@ -313,25 +307,6 @@ pub fn list_sectors(core: State<'_, Core>) -> CommandResult<Vec<String>> {
 #[tauri::command(async)]
 pub fn refresh_market_data(core: State<'_, Core>, force: bool) -> CommandResult<RefreshReport> {
     Spectra::refresh_shared(&core.0, &RefreshRequest::now(force)).map_err(CommandError::from)
-}
-
-#[tauri::command]
-pub fn market_settings(core: State<'_, Core>) -> CommandResult<MarketSettings> {
-    core.with(|s| s.market_settings())
-}
-
-/// Stores or clears the user's EODHD key; never logged or returned.
-#[tauri::command]
-pub fn set_eodhd_key(core: State<'_, Core>, key: Option<String>) -> CommandResult<()> {
-    core.with_mut(|s| s.set_eodhd_key(key.as_deref()))
-}
-
-#[tauri::command]
-pub fn set_price_provider_order(
-    core: State<'_, Core>,
-    order: PriceProviderOrder,
-) -> CommandResult<()> {
-    core.with_mut(|s| s.set_price_provider_order(order))
 }
 
 #[tauri::command]
