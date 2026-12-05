@@ -1,25 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { ValuePoint } from "@/api/portfolio"
-import { chartRows, rangeStart } from "./chart-range"
-
-describe("rangeStart", () => {
-  const today = new Date(2026, 10, 27)
-
-  test("All has no start", () => {
-    expect(rangeStart("All", today)).toBeUndefined()
-  })
-
-  test("YTD starts on 1 January", () => {
-    expect(rangeStart("YTD", today)).toBe("2026-01-01")
-  })
-
-  test("month ranges count back from today", () => {
-    expect(rangeStart("1M", today)).toBe("2026-10-27")
-    expect(rangeStart("6M", today)).toBe("2026-05-27")
-    expect(rangeStart("1Y", today)).toBe("2025-11-27")
-  })
-})
+import { chartRows } from "./chart-range"
 
 describe("chartRows", () => {
   const eur = (amount: string) => ({ amount, currency: "EUR" })

@@ -1,27 +1,5 @@
 import type { ValuePoint } from "@/api/portfolio"
 
-export const RANGES = ["1M", "6M", "YTD", "1Y", "All"] as const
-export type Range = (typeof RANGES)[number]
-
-/** First ISO date shown for `range` (`YTD`: 1 January; `All`: none). */
-export function rangeStart(range: Range, today: Date): string | undefined {
-  const pad = (n: number) => String(n).padStart(2, "0")
-  const iso = (d: Date) =>
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-  switch (range) {
-    case "All":
-      return undefined
-    case "YTD":
-      return `${today.getFullYear()}-01-01`
-    default: {
-      const months = { "1M": 1, "6M": 6, "1Y": 12 }[range]
-      const start = new Date(today)
-      start.setMonth(start.getMonth() - months)
-      return iso(start)
-    }
-  }
-}
-
 export interface ChartRow {
   date: string
   value: number | null

@@ -5,12 +5,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use spectra_core::market::{ListingId, RefreshReport, RefreshRequest, UreqClient};
+use spectra_core::market::{
+    HistoryFetch, ListingId, PriceHistory, RefreshReport, RefreshRequest, UreqClient,
+};
 use spectra_core::{
     Account, AccountId, Allocation, AllocationQuery, Currency, DividendQuery, DividendSummary,
     Holding, HoldingDetail, HoldingDetailQuery, HoldingQuery, ImportFile, ImportId, ImportReport,
-    ImportSummary, ImportTarget, PortfolioQuery, PortfolioSummary, RawRow, RawRowId, Settings,
-    Spectra, Transaction, TransactionQuery, TransactionType, ValueHistory,
+    ImportSummary, ImportTarget, NaiveDate, PeriodReturns, PortfolioQuery, PortfolioSummary,
+    RawRow, RawRowId, Settings, Spectra, Transaction, TransactionQuery, TransactionType,
+    ValueHistory,
 };
 use tauri::State;
 
@@ -98,8 +101,11 @@ pub(crate) fn core_commands<R: tauri::Runtime>() -> crate::CommandSet<R> {
         allocation,
         portfolio_summary,
         value_history,
+        portfolio_returns,
         refresh_market_data,
         holding_detail,
+        price_history,
+        fetch_price_history,
         set_listing_override,
         set_sector,
         list_sectors,
@@ -264,6 +270,14 @@ pub fn value_history(core: State<'_, Core>, query: PortfolioQuery) -> CommandRes
 }
 
 #[tauri::command]
+pub fn portfolio_returns(
+    core: State<'_, Core>,
+    query: PortfolioQuery,
+) -> CommandResult<PeriodReturns> {
+    core.with(|s| s.portfolio_returns(&query))
+}
+
+#[tauri::command]
 pub fn allocation(core: State<'_, Core>, query: AllocationQuery) -> CommandResult<Allocation> {
     core.with(|s| s.allocation(&query))
 }
@@ -275,6 +289,25 @@ pub fn holding_detail(
     isin: String,
 ) -> CommandResult<HoldingDetail> {
     core.with(|s| s.holding_detail(&HoldingDetailQuery::now(account, isin)))
+}
+
+#[tauri::command]
+pub fn price_history(
+    core: State<'_, Core>,
+    isin: String,
+    today: NaiveDate,
+) -> CommandResult<PriceHistory> {
+    core.with(|s| s.price_history(&isin, today))
+}
+
+/// Runs off the main thread; the database lock is released while fetching.
+#[tauri::command(async)]
+pub fn fetch_price_history(
+    core: State<'_, Core>,
+    isin: String,
+    today: NaiveDate,
+) -> CommandResult<HistoryFetch> {
+    Spectra::fetch_price_history_shared(&core.0, &isin, today).map_err(CommandError::from)
 }
 
 /// Sets (or with `None` clears) the Listing override, then refreshes so the

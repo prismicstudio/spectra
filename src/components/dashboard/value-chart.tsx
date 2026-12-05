@@ -1,7 +1,7 @@
-import { useId, useMemo, useState } from "react"
+import { useEffect, useId, useMemo } from "react"
 import { Area, AreaChart, CartesianGrid, Line, XAxis, YAxis } from "recharts"
 
-import { valueHistory } from "@/api/portfolio"
+import { portfolioReturns, valueHistory } from "@/api/portfolio"
 import {
   ChartContainer,
   ChartTooltip,
@@ -11,7 +11,19 @@ import {
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMarketBound } from "@/hooks/use-market-bound"
-import { chartRows, RANGES, rangeStart, type Range } from "./chart-range"
+import {
+  periodOf,
+  rangeItems,
+  setDashboardRange,
+  useDashboardRange,
+} from "@/lib/period"
+import {
+  currencyFormat,
+  longDate,
+  parseIso,
+  shortDate,
+} from "@/lib/chart-format"
+import { chartRows } from "./chart-range"
 import { LoadError, Notice } from "@/components/status-message"
 
 const chartConfig = {
@@ -19,47 +31,29 @@ const chartConfig = {
   netInvested: { label: "Net invested", color: "var(--chart-3)" },
 } satisfies ChartConfig
 
-const RANGE_ITEMS = RANGES.map((r) => ({ value: r, label: r }))
-
 const loadHistory = () => valueHistory()
-
-const shortDate = new Intl.DateTimeFormat(undefined, {
-  day: "numeric",
-  month: "short",
-  year: "2-digit",
-})
-const longDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" })
-
-function parseIso(iso: string) {
-  const [y, m, d] = iso.split("-").map(Number)
-  return new Date(y, m - 1, d)
-}
-
-function currencyFormat(currency: string, fractionDigits: number) {
-  try {
-    return new Intl.NumberFormat(undefined, {
-      style: "currency",
-      currency,
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    })
-  } catch {
-    return new Intl.NumberFormat(undefined, {
-      maximumFractionDigits: fractionDigits,
-    })
-  }
-}
+const loadReturns = () => portfolioReturns()
 
 /**
  * Dashboard widget: daily Portfolio value as a filled area against net
- * invested capital (Deposits − Withdrawals) as a dashed step line.
+ * invested capital (Deposits − Withdrawals) as a dashed step line. Its range
+ * selector also sets the Period Return in the headline; ranges longer than
+ * the history are disabled.
  */
 export function ValueChart() {
-  const [range, setRange] = useState<Range>("1Y")
+  const range = useDashboardRange()
   const { data, error, pending } = useMarketBound(loadHistory)
+  const { data: returns } = useMarketBound(loadReturns)
+  const period = periodOf(returns?.returns, range)
+  const items = useMemo(() => rangeItems(returns?.returns, true), [returns])
+  // A range that no longer fits the history (e.g. after deleting an
+  // Import) falls back to All.
+  useEffect(() => {
+    if (period?.clamped && range !== "All") setDashboardRange("All")
+  }, [period, range])
   const rows = useMemo(
-    () => (data ? chartRows(data.points, rangeStart(range, new Date())) : []),
-    [data, range]
+    () => (data ? chartRows(data.points, period?.from) : []),
+    [data, period]
   )
   const hasGap = rows.some((r) => r.value === null)
   const currency = data?.baseCurrency ?? "EUR"
@@ -88,9 +82,9 @@ export function ValueChart() {
           </p>
         </div>
         <SegmentedControl
-          items={RANGE_ITEMS}
+          items={items}
           value={range}
-          onValueChange={setRange}
+          onValueChange={setDashboardRange}
           aria-label="Range"
         />
       </div>
@@ -194,7 +188,7 @@ export function ValueChart() {
   )
 }
 
-function TooltipRow({
+export function TooltipRow({
   label,
   color,
   value,

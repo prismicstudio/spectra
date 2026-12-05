@@ -76,14 +76,14 @@ impl PeriodRange {
 #[serde(rename_all = "camelCase")]
 pub struct PeriodReturn {
     pub range: PeriodRange,
-    /// The day whose closing value the return is measured from (the day
-    /// before the first day of the range).
+    /// The day before the first day of the range: the return is measured
+    /// from its closing value, unless `clamped`.
     pub from: NaiveDate,
     /// The last day of the range: today, or for 1D the day of the latest
     /// move.
     pub to: NaiveDate,
     /// The range reaches back before the series began: the return is
-    /// measured from its start instead, as over All.
+    /// measured from the series' start instead (as over All).
     pub clamped: bool,
     /// Change in value minus capital added over the range, in the Base
     /// Currency (cents); `None` while a value or rate it needs is missing.
@@ -122,9 +122,7 @@ pub(crate) fn period_returns(days: &[SeriesDay], base: Currency) -> Vec<PeriodRe
                     days.len() - 1,
                 ),
             };
-            let clamped = start < before_first;
-            let start = start.max(before_first);
-            measure(days, range, start, end, clamped, base)
+            measure(days, range, start, before_first, end, base)
         })
         .collect()
 }
@@ -142,11 +140,13 @@ fn latest_move(days: &[SeriesDay]) -> (NaiveDate, usize) {
 fn measure(
     days: &[SeriesDay],
     range: PeriodRange,
-    start: NaiveDate,
+    from: NaiveDate,
+    before_first: NaiveDate,
     end: usize,
-    clamped: bool,
     base: Currency,
 ) -> PeriodReturn {
+    let clamped = from < before_first;
+    let start = from.max(before_first);
     let zero = SeriesDay {
         date: start,
         value: Some(Decimal::ZERO),
@@ -166,7 +166,7 @@ fn measure(
     let within = days[..=end].iter().filter(|d| d.date > start);
     PeriodReturn {
         range,
-        from: start,
+        from,
         to: end_day.date,
         clamped,
         gain,
@@ -270,7 +270,7 @@ mod tests {
         let returns = period_returns(&days, eur());
         let year = of(&returns, PeriodRange::Year);
         assert!(year.clamped);
-        assert_eq!(year.from, date("2025-12-31"));
+        assert_eq!(year.from, date("2025-01-02"));
         assert_eq!(year.gain.unwrap().amount, Decimal::from(20));
     }
 

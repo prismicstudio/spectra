@@ -65,6 +65,49 @@ export const ValueHistorySchema = z.object({
 
 export type ValueHistory = z.infer<typeof ValueHistorySchema>
 
+/** Mirrors `spectra_core::PeriodRange`, in the selector's order. */
+export const PERIOD_RANGES = [
+  "1D",
+  "1W",
+  "1M",
+  "3M",
+  "6M",
+  "YTD",
+  "1Y",
+  "3Y",
+  "5Y",
+  "All",
+] as const
+
+export const PeriodRangeSchema = z.enum(PERIOD_RANGES)
+
+export type PeriodRange = z.infer<typeof PeriodRangeSchema>
+
+/** Mirrors `spectra_core::PeriodReturn`. */
+export const PeriodReturnSchema = z.object({
+  range: PeriodRangeSchema,
+  /** The day before the range's first day. */
+  from: z.string(),
+  /** Today, or for 1D the day of the latest move. */
+  to: z.string(),
+  /** Longer than the history: measured from its start, as over All. */
+  clamped: z.boolean(),
+  /** Change in value minus capital added; null while unknown. */
+  gain: MoneySchema.nullable(),
+  /** Time-Weighted Return in percent; null while unknown. */
+  twrPct: z.string().nullable(),
+})
+
+export type PeriodReturn = z.infer<typeof PeriodReturnSchema>
+
+/** Mirrors `spectra_core::PeriodReturns`. */
+export const PeriodReturnsSchema = z.object({
+  baseCurrency: z.string(),
+  returns: z.array(PeriodReturnSchema),
+})
+
+export type PeriodReturns = z.infer<typeof PeriodReturnsSchema>
+
 function portfolioQuery(account?: number) {
   return { query: { account: account ?? null, today: localToday() } }
 }
@@ -81,4 +124,13 @@ export function portfolioSummary(account?: number) {
 /** Daily Portfolio value and net invested capital since the first Transaction. */
 export function valueHistory(account?: number) {
   return command("value_history", ValueHistorySchema, portfolioQuery(account))
+}
+
+/** The Portfolio's Period Return over every range. */
+export function portfolioReturns(account?: number) {
+  return command(
+    "portfolio_returns",
+    PeriodReturnsSchema,
+    portfolioQuery(account)
+  )
 }

@@ -39,7 +39,7 @@ function ReturnList({
   const r = summary.totalReturn
   return (
     <LabelValueList
-      title="Return"
+      title="Return, all time"
       footer={
         summary.uncosted.length > 0 &&
         !pending && (
