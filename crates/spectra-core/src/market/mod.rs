@@ -16,6 +16,7 @@ mod exchanges;
 pub mod fake;
 mod frankfurter;
 mod fx;
+mod history;
 pub mod http;
 mod listings;
 mod openfigi;
@@ -35,6 +36,7 @@ use crate::{Currency, Decimal};
 pub use ecb::Ecb;
 pub use frankfurter::Frankfurter;
 pub use fx::{FxQuote, FxRates};
+pub use history::{HistoryFetch, PriceHistory, PricePoint};
 pub use http::{HttpClient, HttpRequest, HttpResponse, Method, TransportError, UreqClient};
 pub use listings::{Listing, ListingId};
 pub use openfigi::OpenFigi;
@@ -185,6 +187,9 @@ pub struct Providers {
     pub(crate) resolvers: Chain<dyn ListingResolver>,
     pub(crate) prices: Chain<dyn PriceProvider>,
     pub(crate) fx: Chain<dyn FxProvider>,
+    /// The one provider asked for a Listing's history before it was held
+    /// (Yahoo; no fallback).
+    pub(crate) history: Option<Arc<dyn PriceProvider>>,
 }
 
 impl Providers {
@@ -194,11 +199,14 @@ impl Providers {
     }
 
     /// The keyless defaults (ADR 0006): OpenFIGI for Listings, Yahoo for
-    /// prices, ECB reference rates for FX with Frankfurter as fallback.
+    /// prices and price history, ECB reference rates for FX with Frankfurter
+    /// as fallback.
     pub fn keyless(http: Arc<dyn HttpClient>) -> Self {
+        let yahoo = Arc::new(Yahoo::new(http.clone()));
         Self::none()
             .with_resolver(Arc::new(OpenFigi::new(http.clone())))
-            .with_prices(Arc::new(Yahoo::new(http.clone())))
+            .with_prices(yahoo.clone())
+            .with_history(yahoo)
             .with_fx(Arc::new(Ecb::new(http.clone())))
             .with_fx(Arc::new(Frankfurter::new(http)))
     }
@@ -214,6 +222,12 @@ impl Providers {
     pub fn with_resolver(mut self, resolver: Arc<dyn ListingResolver>) -> Self {
         let source = resolver.source();
         self.resolvers.push(resolver, source);
+        self
+    }
+
+    /// Sets the provider of price history (replacing any set before).
+    pub fn with_history(mut self, provider: Arc<dyn PriceProvider>) -> Self {
+        self.history = Some(provider);
         self
     }
 

@@ -284,23 +284,15 @@ impl Spectra {
             let Some(id) = id else { continue };
             match price.result {
                 Ok((series, source)) => {
-                    report.prices_added +=
-                        store_prices(&tx, id, &series, source, &price.fetched_at)?;
-                    tx.execute(
-                        "UPDATE listings SET closes_from = MIN(COALESCE(closes_from, ?2), ?2)
-                         WHERE id = ?1",
-                        params![id, price.from.to_string()],
+                    report.prices_added += store_fetched(
+                        &tx,
+                        id,
+                        &series,
+                        source,
+                        &price.fetched_at,
+                        (price.from, price.to),
+                        fetched.today,
                     )?;
-                    // Today's close may not be published yet: count only
-                    // the days already over as covered.
-                    let covered_to = price.to.min(fetched.today - chrono::Days::new(1));
-                    if covered_to >= price.from {
-                        tx.execute(
-                            "UPDATE listings SET closes_to = MAX(COALESCE(closes_to, ?2), ?2)
-                             WHERE id = ?1",
-                            params![id, covered_to.to_string()],
-                        )?;
-                    }
                 }
                 Err(message) => {
                     tx.execute(
@@ -350,6 +342,35 @@ fn store_resolution(tx: &SqlTransaction<'_>, r: &Resolution) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+/// Stores the closes a successful fetch of `from..=to` returned and marks
+/// the Listing's closes complete over that range (`closes_from`,
+/// `closes_to`). Returns the number of dates added.
+pub(super) fn store_fetched(
+    tx: &SqlTransaction<'_>,
+    listing: i64,
+    series: &PriceSeries,
+    source: &str,
+    fetched_at: &str,
+    (from, to): (NaiveDate, NaiveDate),
+    today: NaiveDate,
+) -> Result<usize> {
+    let added = store_prices(tx, listing, series, source, fetched_at)?;
+    tx.execute(
+        "UPDATE listings SET closes_from = MIN(COALESCE(closes_from, ?2), ?2) WHERE id = ?1",
+        params![listing, from.to_string()],
+    )?;
+    // Today's close may not be published yet: count only the days already
+    // over as covered.
+    let covered_to = to.min(today - chrono::Days::new(1));
+    if covered_to >= from {
+        tx.execute(
+            "UPDATE listings SET closes_to = MAX(COALESCE(closes_to, ?2), ?2) WHERE id = ?1",
+            params![listing, covered_to.to_string()],
+        )?;
+    }
+    Ok(added)
 }
 
 /// Stores closes and records the Listing's currency as the provider reports
