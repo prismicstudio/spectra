@@ -139,6 +139,13 @@ impl SpectraApp<tauri::Wry> {
         let builder = tauri::Builder::default()
             .plugin(
                 tauri_plugin_log::Builder::new()
+                    // The plugin defaults to Trace for every crate, and the
+                    // HTTP stack logs each request URL at Debug: EODHD's
+                    // key travels in its URL, so it must never be logged.
+                    .level(log::LevelFilter::Info)
+                    .level_for("ureq", log::LevelFilter::Warn)
+                    .level_for("ureq_proto", log::LevelFilter::Warn)
+                    .level_for("rustls", log::LevelFilter::Warn)
                     .targets([
                         Target::new(TargetKind::Stdout),
                         Target::new(TargetKind::LogDir { file_name: None }),
