@@ -92,6 +92,18 @@ _Avoid_: Profit
 **Unrealized P/L**:
 Current market value of a Holding minus its Average Cost times quantity.
 
+**Total Return**:
+Everything the investment has earned since its first Transaction: Unrealized and Realized P/L, Net Dividends and Interest, less Fees.
+_Avoid_: Performance, profit
+
+**Period Return**:
+The gain over a chosen period: the change in market value minus the net capital added during it; Total Return is the Period Return over all time.
+_Avoid_: Performance, profit
+
+**Time-Weighted Return**:
+A Period Return as a percentage that leaves out the effect of when capital was added or withdrawn, so periods and investments can be compared.
+_Avoid_: TWR (in the UI), performance percentage
+
 ## Dividends
 
 **Gross Dividend**:
