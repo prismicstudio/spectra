@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { NavLink } from "react-router"
 
 import { href, type NavItem, type Registry } from "@/app/registry"
+import { Logo } from "@/components/logo"
 import { TitleBar } from "@/components/title-bar"
 import { cn } from "@/lib/utils"
 
@@ -73,34 +74,9 @@ export function ScreenHeader({
 /** The sidebar header, in the title bar: lined up with the nav icons. */
 export function Wordmark() {
   return (
-    <div className="flex items-center gap-2.5 px-5">
-      <SpectrumMark />
-      <span className="text-[15px] font-semibold tracking-tight">Spectra</span>
+    <div className="flex items-center px-5">
+      <Logo className="h-[22px] w-auto" />
     </div>
-  )
-}
-
-const MARK_BARS = [
-  "bg-spectrum-1",
-  "bg-spectrum-2",
-  "bg-spectrum-3",
-  "bg-spectrum-4",
-  "bg-spectrum-5",
-  "bg-spectrum-6",
-]
-
-/** Six thin bars in the first spectrum hues, of uneven height. */
-function SpectrumMark() {
-  return (
-    <span className="flex h-4 items-end gap-0.5" aria-hidden>
-      {MARK_BARS.map((bar, i) => (
-        <span
-          key={bar}
-          className={cn("w-[3px] rounded-full", bar)}
-          style={{ height: `${55 + ((i * 37) % 45)}%` }}
-        />
-      ))}
-    </span>
   )
 }
 
