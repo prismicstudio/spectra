@@ -1,10 +1,35 @@
-# Spectra
+<h1 align="center">
+  <img src="docs/assets/banner.svg" alt="Spectra" width="100%">
+</h1>
 
 Spectra is an open-source, **local-first** desktop app that tracks your
 investment portfolio and dividends from your broker's own exports. It reads
 the files your broker already gives you, keeps everything in a database file
 on your machine, and shows your Holdings, Transactions, dividends, performance
 and allocation.
+
+<p align="center">
+  <img src="docs/assets/screenshots/dashboard.png" alt="The Spectra Dashboard: portfolio value, allocation by Holding, value and net invested over time, and total return" width="100%">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><a href="docs/assets/screenshots/holdings.png"><img src="docs/assets/screenshots/holdings.png" alt="Holdings"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/holding.png"><img src="docs/assets/screenshots/holding.png" alt="A Holding with its price chart"></a></td>
+  </tr>
+  <tr align="center">
+    <td>Holdings</td>
+    <td>A Holding, with its price chart</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/screenshots/transactions.png"><img src="docs/assets/screenshots/transactions.png" alt="Transactions"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/dividends.png"><img src="docs/assets/screenshots/dividends.png" alt="Dividends"></a></td>
+  </tr>
+  <tr align="center">
+    <td>Transactions</td>
+    <td>Dividends</td>
+  </tr>
+</table>
 
 > **Status: early development.** Spectra is working towards its first release
 > (the MVP described below). Not everything listed here is implemented yet;
@@ -27,9 +52,9 @@ it cannot classify lands in a review list where you choose the type yourself.
 ## Local-first and private
 
 - **Your data stays on your machine.** Everything is stored in a single SQLite
-  file in your operating system's app-data directory. There is no Spectra
-  account and no Spectra server.
-- **No telemetry or analytics** of any kind.
+  file in your operating system's app-data directory.
+- **No telemetry without your consent.** Spectra collects no usage data unless
+  you opt in.
 - **Market data without accounts or keys.** Prices and exchange rates come from
   keyless public sources. Only instrument identifiers (ISINs, tickers),
   currencies and dates are sent, never your quantities, amounts or account
@@ -54,8 +79,6 @@ it cannot classify lands in a review list where you choose the type yourself.
   currency, asset type, domicile and sector.
 - Multiple Accounts, aggregated into one Portfolio.
 - Backup, restore and delete-all-data.
-
-Terminology follows the [glossary](GLOSSARY.md).
 
 ## Supported brokers
 
