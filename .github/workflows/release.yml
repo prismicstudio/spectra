@@ -2,7 +2,8 @@ name: Release
 
 # Builds unsigned installers for Windows, macOS (universal) and Linux on a
 # version tag (e.g. `v0.1.0`, or `v0.1.0-rc.1` for a pre-release) and attaches
-# them to a draft GitHub Release.
+# them to a GitHub Release. The release stays a draft while the builds run and
+# is published once every platform build has succeeded.
 #
 # The git tag is the single source of truth for the version: the repository
 # keeps a `0.0.0` placeholder, and this workflow writes the tag's version into
@@ -187,3 +188,20 @@ jobs:
             echo "- Release: ${{ steps.tauri.outputs.releaseHtmlUrl }}"
             echo "- Artifacts: \`${{ steps.tauri.outputs.artifactPaths }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Publish the draft once every platform build has uploaded its assets. If any
+  # build fails, the release stays a draft so a partial release is never public.
+  publish-release:
+    needs: [create-release, publish-tauri]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.id }}
+        run: |
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            -F draft=false \
+            --jq '"Published \(.html_url)"'
