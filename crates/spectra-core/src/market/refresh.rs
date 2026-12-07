@@ -208,7 +208,7 @@ impl Spectra {
                         MAX(COALESCE(l.closes_to, ''),
                             COALESCE((SELECT MAX(date) FROM prices p WHERE p.listing_id = l.id), '')),
                         (SELECT MIN(date) FROM prices p WHERE p.listing_id = l.id),
-                        l.price_error IS NOT NULL
+                        l.price_error
                  FROM listings l WHERE l.isin = ?1",
             )?;
             let listings = statement
@@ -224,7 +224,9 @@ impl Spectra {
                         covered_from: r.get::<_, String>(5)?.parse().ok(),
                         covered_to: r.get::<_, String>(6)?.parse().ok(),
                         first_price: r.get::<_, Option<String>>(7)?.and_then(|d| d.parse().ok()),
-                        failed: r.get(8)?,
+                        unknown: r
+                            .get::<_, Option<String>>(8)?
+                            .is_some_and(|e| is_not_found(&e)),
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -428,8 +430,9 @@ struct Cand {
     currency: Option<Currency>,
     last_price: Option<NaiveDate>,
     first_price: Option<NaiveDate>,
-    /// The last fetch of its closes failed (see `listings.price_error`).
-    failed: bool,
+    /// The last fetch found no closes for it at any source (see
+    /// `listings.price_error`); a temporary failure does not count.
+    unknown: bool,
     /// The earliest day its stored closes are complete from: the earliest
     /// `from` fetched (see `listings.closes_from`) or stored close.
     covered_from: Option<NaiveDate>,
@@ -517,6 +520,13 @@ pub(crate) struct Fetched {
     failures: Vec<RefreshFailure>,
 }
 
+/// Whether a stored `price_error` (see [`describe`]) says that every source
+/// was asked and none knew the Listing.
+fn is_not_found(message: &str) -> bool {
+    let not_found = format!(": {}", ProviderError::NotFound);
+    message.split("; ").all(|part| part.ends_with(&not_found))
+}
+
 fn describe(errors: &[(&'static str, ProviderError)]) -> (String, String) {
     let sources = errors
         .iter()
@@ -568,22 +578,27 @@ impl Plan {
                         currency: l.currency,
                         last_price: None,
                         first_price: None,
-                        failed: false,
+                        unknown: false,
                         covered_from: None,
                         covered_to: None,
                     }),
                 }
             }
             let mut ranking = ranked(&planned.isin, planned.trade_currency, &candidates);
-            // Listings whose last fetch failed go last, so the choice does
+            // Listings no source had closes for go last, so the choice does
             // not flip back to one already known not to have prices.
-            ranking.sort_by_key(|&i| candidates[i].failed);
+            ranking.sort_by_key(|&i| candidates[i].unknown);
             let overridden = planned
                 .override_id
                 .and_then(|id| candidates.iter().position(|c| c.id == Some(id)));
             // An override is priced as chosen; the automatic choice falls
             // back to the next candidate when the provider does not know it.
-            let attempts = overridden.map_or_else(|| ranking.clone(), |i| vec![i]);
+            let mut attempts = overridden.map_or_else(|| ranking.clone(), |i| vec![i]);
+            // A closed Holding's closes will not appear later: once a Listing
+            // is known to have none, it is not asked again.
+            if planned.held_until.is_some() && overridden.is_none() {
+                attempts.retain(|&i| !candidates[i].unknown);
+            }
             let mut chosen = ranking.first().copied();
             if !providers.prices.is_empty() {
                 let to = planned.held_until.map_or(self.today, |d| d.min(self.today));

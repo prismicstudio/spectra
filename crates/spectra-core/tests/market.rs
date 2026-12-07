@@ -977,3 +977,43 @@ fn a_listing_without_closes_over_the_days_held_falls_back_and_stays_last() {
     refresh(&w.spectra, "2026-11-27", false);
     assert_eq!(chosen(&w.spectra, ACME), pair("GY", "AC1"));
 }
+
+#[test]
+fn a_temporary_failure_does_not_move_the_listing_choice() {
+    let w = world();
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-25"), "50");
+    w.prices.close("GY", "AC1", "EUR", date("2026-11-25"), "51");
+    refresh(&w.spectra, "2026-11-26", false);
+
+    w.prices
+        .fail_with(Some(ProviderError::RateLimited { retry_after: None }));
+    refresh(&w.spectra, "2026-11-27", false);
+    w.prices.fail_with(None);
+    refresh(&w.spectra, "2026-11-28", false);
+
+    assert_eq!(chosen(&w.spectra, ACME), pair("NA", "ACME"));
+}
+
+#[test]
+fn a_closed_holding_no_listing_has_closes_for_is_not_asked_again() {
+    let w = world();
+    import(
+        &w.spectra,
+        w.account,
+        &[order(
+            "05-11-2026",
+            2,
+            &format!("ACME HOLDING NV,{ACME}"),
+            "Verkoop 10 @ 46 EUR",
+            "EUR",
+            "460,00",
+        )],
+    );
+    refresh(&w.spectra, "2026-11-26", false);
+    let before = w.prices.calls().len();
+    assert!(before > 0);
+
+    refresh(&w.spectra, "2026-11-27", false);
+    assert_eq!(w.prices.calls().len(), before);
+}
