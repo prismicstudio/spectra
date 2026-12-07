@@ -69,6 +69,10 @@ pub struct PortfolioSummary {
     pub base_currency: Currency,
     /// Holdings value + cash value.
     pub value: Option<Money>,
+    /// The priced Holdings + cash value: what is known while some Holdings
+    /// are [`unpriced`](Self::unpriced) (then `value` is `None`); equal to
+    /// `value` otherwise. `None` without the rates the cash needs.
+    pub known_value: Option<Money>,
     /// Market value of the open Holdings at the latest closes and rates.
     pub holdings_value: Option<Money>,
     /// Open Holdings without a price or rate, which leave the value unknown.
@@ -112,6 +116,10 @@ pub struct ValuePoint {
     /// day's rate. `None` (a gap) while something held has no close yet or
     /// a rate is missing.
     pub value: Option<Money>,
+    /// Like `value`, leaving out Holdings without a close or rate that day;
+    /// equal to `value` when nothing is left out. Only for display: Period
+    /// Returns use `value`.
+    pub known_value: Option<Money>,
     /// Deposits − Withdrawals up to and including that day.
     pub net_invested: Option<Money>,
 }
@@ -170,6 +178,12 @@ impl Spectra {
             .collect();
         let cash_value = total(base, cash.iter().map(|c| c.base));
         let value = total(base, [holdings_value, cash_value]);
+        let priced_value = total(
+            base,
+            open.iter()
+                .filter_map(|h| Some(Some(base_valuation(h)?.market_value))),
+        );
+        let known_value = total(base, [priced_value, cash_value]);
 
         let flows = |types: &[TransactionType]| {
             total(
@@ -206,6 +220,7 @@ impl Spectra {
         Ok(PortfolioSummary {
             base_currency: base,
             value,
+            known_value,
             holdings_value,
             unpriced,
             uncosted,
@@ -282,16 +297,22 @@ impl Spectra {
             while let Some((_, quantities)) = changes.next_if(|(d, _)| *d <= day) {
                 held = quantities;
             }
-            let holdings = held.iter().map(|(isin, quantity)| {
-                let close = book.close_on(isin, day)?;
-                to_base.convert(Money::new(close.amount * quantity, close.currency), day)
-            });
-            let cash = cash
+            let holdings: Vec<Option<Money>> = held
                 .iter()
-                .map(|(&currency, &amount)| to_base.convert(Money::new(amount, currency), day));
+                .map(|(isin, quantity)| {
+                    let close = book.close_on(isin, day)?;
+                    to_base.convert(Money::new(close.amount * quantity, close.currency), day)
+                })
+                .collect();
+            let cash: Vec<Option<Money>> = cash
+                .iter()
+                .map(|(&currency, &amount)| to_base.convert(Money::new(amount, currency), day))
+                .collect();
+            let known = holdings.iter().flatten().map(|m| Some(*m));
             points.push(ValuePoint {
                 date: day,
-                value: total(base, holdings.chain(cash)),
+                value: total(base, holdings.iter().chain(&cash).copied()),
+                known_value: total(base, known.chain(cash.iter().copied())),
                 net_invested: net_invested.map(|n| cents(Money::new(n, base))),
             });
             day = day + Days::new(1);

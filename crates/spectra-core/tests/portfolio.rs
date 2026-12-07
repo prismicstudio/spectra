@@ -223,6 +223,7 @@ fn the_summary_values_holdings_and_cash_and_breaks_down_total_return() {
     );
     assert_eq!(s.cash_value, Some(eur("536.07")));
     assert_eq!(s.value, Some(eur("962.07")));
+    assert_eq!(s.known_value, s.value, "nothing left out");
     assert_eq!(s.net_invested, Some(eur("900")));
     assert_eq!(s.net_dividends_this_year, Some(eur("4.25")));
 
@@ -618,4 +619,28 @@ fn closes_before_a_split_are_scaled_back_to_the_quantity_then_held() {
     // After the split: 20 × 24 and 20 × 25.
     assert_eq!(value_on("10"), Some(eur("1024")));
     assert_eq!(value_on("11"), Some(eur("1044")));
+}
+
+#[test]
+fn the_known_value_leaves_out_unpriced_holdings_while_the_value_stays_unknown() {
+    let w = world();
+    active_year(&w);
+    w.fx.rate("USD", date("2026-01-02"), "1.1");
+    w.fx.rate("USD", date("2026-11-25"), "1.25");
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-25"), "50");
+    // No GLOBEX close.
+    refresh(&w.spectra, "2026-11-27");
+
+    let s = summary(&w, "2026-11-27");
+    assert_eq!(s.value, None);
+    let unpriced: Vec<&str> = s.unpriced.iter().map(|i| i.isin.as_str()).collect();
+    assert_eq!(unpriced, [GLOBEX]);
+    // 5 ACME × 50 + cash 536.07.
+    assert_eq!(s.known_value, Some(eur("786.07")));
+
+    let history = w.spectra.value_history(&query("2026-11-27")).unwrap();
+    let last = history.points.last().unwrap();
+    assert_eq!(last.value, None);
+    assert_eq!(last.known_value, Some(eur("786.07")));
 }

@@ -28,6 +28,7 @@ import { LoadError, Notice } from "@/components/status-message"
 
 const chartConfig = {
   value: { label: "Portfolio value", color: "var(--chart-1)" },
+  partial: { label: "Known value (partial)", color: "var(--tx-unclassified)" },
   netInvested: { label: "Net invested", color: "var(--chart-3)" },
 } satisfies ChartConfig
 
@@ -140,20 +141,25 @@ export function ValueChart() {
                     labelFormatter={(label) =>
                       longDate.format(parseIso(String(label)))
                     }
-                    formatter={(value, name, item) => (
-                      <TooltipRow
-                        label={
-                          chartConfig[name as keyof typeof chartConfig]
-                            ?.label ?? String(name)
-                        }
-                        color={item.color}
-                        value={
-                          value == null
-                            ? "Unknown"
-                            : exact.format(Number(value))
-                        }
-                      />
-                    )}
+                    formatter={(value, name, item) =>
+                      // The partial line only adds something on gap days.
+                      name === "partial" &&
+                      (item.payload as { value: number | null }).value !==
+                        null ? null : (
+                        <TooltipRow
+                          label={
+                            chartConfig[name as keyof typeof chartConfig]
+                              ?.label ?? String(name)
+                          }
+                          color={item.color}
+                          value={
+                            value == null
+                              ? "Unknown"
+                              : exact.format(Number(value))
+                          }
+                        />
+                      )
+                    }
                   />
                 }
               />
@@ -166,6 +172,18 @@ export function ValueChart() {
                 connectNulls={false}
                 isAnimationActive={false}
               />
+              {hasGap && (
+                <Line
+                  dataKey="partial"
+                  type="monotone"
+                  stroke="var(--color-partial)"
+                  strokeWidth={1.75}
+                  strokeDasharray="4 3"
+                  dot={false}
+                  connectNulls={false}
+                  isAnimationActive={false}
+                />
+              )}
               <Line
                 dataKey="netInvested"
                 type="stepAfter"
@@ -178,8 +196,9 @@ export function ValueChart() {
             </AreaChart>
           </ChartContainer>
           {hasGap && (
-            <Notice className="mt-3">
-              Gaps are days when a Holding had no price or exchange rate yet.
+            <Notice tone="danger" className="mt-3">
+              The dashed line is the known value: on those days a Holding had no
+              price or exchange rate, so it is left out.
             </Notice>
           )}
         </>

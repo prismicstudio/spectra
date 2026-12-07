@@ -32,7 +32,10 @@ export type TotalReturn = z.infer<typeof TotalReturnSchema>
 /** Mirrors `spectra_core::PortfolioSummary`. */
 export const PortfolioSummarySchema = z.object({
   baseCurrency: z.string(),
+  /** Null while a Holding is unpriced or a rate is missing. */
   value: MoneySchema.nullable(),
+  /** Priced Holdings + cash: shown, marked partial, while `value` is null. */
+  knownValue: MoneySchema.nullable(),
   holdingsValue: MoneySchema.nullable(),
   unpriced: z.array(InstrumentRefSchema),
   /** Holdings without a Base Currency cost: Realized P/L is unknown. */
@@ -51,6 +54,8 @@ export const ValuePointSchema = z.object({
   date: z.string(),
   /** Null is a gap: something held had no price or rate yet. */
   value: MoneySchema.nullable(),
+  /** The value leaving out what has no price or rate that day; display only. */
+  knownValue: MoneySchema.nullable(),
   netInvested: MoneySchema.nullable(),
 })
 

@@ -75,18 +75,28 @@ export function LoadError({
   )
 }
 
-/** A quiet note under a figure, e.g. which Holdings it leaves out. */
+/**
+ * A note under a figure, e.g. which Holdings it leaves out. Quiet by
+ * default; `danger` uses the Unclassified warning colour for a figure that
+ * is incomplete.
+ */
 export function Notice({
   children,
+  tone = "quiet",
   className,
 }: {
   children: ReactNode
+  tone?: "quiet" | "danger"
   className?: string
 }) {
   return (
     <p
+      role={tone === "danger" ? "alert" : undefined}
       className={cn(
-        "flex items-start gap-1.5 text-xs text-muted-foreground",
+        "flex items-start gap-1.5 text-xs",
+        tone === "danger"
+          ? "w-fit rounded-md bg-tx-unclassified px-2.5 py-1.5 font-medium text-tx-unclassified-foreground"
+          : "text-muted-foreground",
         className
       )}
     >
