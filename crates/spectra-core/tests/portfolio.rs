@@ -756,3 +756,43 @@ fn an_open_holding_without_any_close_stays_a_gap() {
     assert_eq!(history.points.last().unwrap().value, None);
     assert_eq!(history.estimated.len(), 1);
 }
+
+#[test]
+fn a_bond_quoted_in_percent_is_valued_at_what_was_paid_per_unit() {
+    let w = world();
+    // 1.000 nominal at 105,9 % costs 1.059,00, not 105.900,00.
+    let bond = format!("RABO CERT,{}", "XS0000000013");
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            cash("01-11-2026", "iDEAL Deposit", "2000,00"),
+            order(
+                "02-11-2026",
+                1,
+                &bond,
+                "Koop 1.000 @ 105,9 EUR",
+                "EUR",
+                "-1059,00",
+            ),
+            order(
+                "09-11-2026",
+                2,
+                &bond,
+                "Verkoop 1.000 @ 115,44 EUR",
+                "EUR",
+                "1154,40",
+            ),
+        ],
+    );
+    refresh(&w.spectra, "2026-11-12");
+
+    let history = w.spectra.value_history(&query("2026-11-12")).unwrap();
+    let held = history
+        .points
+        .iter()
+        .find(|p| p.date == date("2026-11-05"))
+        .unwrap();
+    // Cash 2000 − 1060 + 1.000 × 1,059.
+    assert_eq!(held.value, Some(eur("1999")));
+}

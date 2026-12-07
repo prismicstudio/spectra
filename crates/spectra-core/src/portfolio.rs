@@ -633,8 +633,8 @@ impl CloseBook {
 }
 
 /// [`CloseBook::trade_prices`]: per ISIN no longer held at the end of
-/// `timeline` and without stored closes (nor its successor's), the price of
-/// each Trade by date (the last of a day wins).
+/// `timeline` and without stored closes (nor its successor's), what each
+/// Trade paid per unit (gross / quantity) by date (the last of a day wins).
 pub(crate) fn fallback_trade_prices(
     transactions: &[Transaction],
     timeline: &crate::holdings::Timeline,
@@ -657,8 +657,16 @@ pub(crate) fn fallback_trade_prices(
     let mut trades: Vec<_> = transactions
         .iter()
         .filter_map(|t| match (&t.instrument, &t.details) {
-            (Some(instrument), TransactionDetails::Trade(trade)) => {
-                Some((&instrument.isin, trade.executed_at, trade.price))
+            // What was paid per unit, not the quoted price: a bond is quoted
+            // in percent of its nominal value (`Koop 1.000 @ 105,9 EUR`
+            // costs 1.059,00).
+            (Some(instrument), TransactionDetails::Trade(trade)) if !trade.quantity.is_zero() => {
+                let per_unit = trade.gross.amount / trade.quantity;
+                Some((
+                    &instrument.isin,
+                    trade.executed_at,
+                    Money::new(per_unit, trade.gross.currency),
+                ))
             }
             _ => None,
         })

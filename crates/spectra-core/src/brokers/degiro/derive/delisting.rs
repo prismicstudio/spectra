@@ -3,7 +3,7 @@
 //! - A delisting leg (`DELISTING: Verkoop 12 @ 0 USD`) with the cash
 //!   settlement of the same Instrument and day (`Contante Verrekening
 //!   Aandelen`, positive for units out, negative for units in) is a Trade at
-//!   the settled amount; without one it is a Trade at the stated price.
+//!   the settled amount; without one it is a Trade for nothing.
 //!   DEGIRO sometimes reverses and rebooks a delisting; each leg pairs with
 //!   its own settlement, so the reversal nets out.
 //! - Units received for nothing (`SPIN-OFF: Koop 1 @ 0 USD`, `STOCK
@@ -91,7 +91,9 @@ fn emit(pool: &mut Pool, row: &PoolRow, leg: &Leg, rows: &[usize], cash: Option<
             let gross = cash.amount.abs();
             (gross, (gross / leg.quantity).round_dp(6).normalize())
         }
-        None => (leg.quantity * leg.price, leg.price),
+        // Nothing settled is nothing received, whatever the stated price (a
+        // bond's is in percent of nominal, not per unit).
+        None => (Decimal::ZERO, leg.price),
     };
     let settled = cash.unwrap_or(Money::new(Decimal::ZERO, leg.currency));
     let time = NaiveTime::parse_from_str(&row.row.time, "%H:%M").unwrap_or_default();
