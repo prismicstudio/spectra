@@ -332,3 +332,67 @@ fn accrued_interest_settled_through_fx_stays_part_of_the_trade() {
     assert_eq!(all[0].transaction_type, TransactionType::Buy);
     assert_eq!(all[0].amount, Some(money("-981.39", "EUR")));
 }
+
+const LISTED: &str = "ACME ROCKETS CORP,US0000000051";
+const PLACEHOLDER: &str = "ACME - IPO SUBSCRIPTION - NON,US0IPOACMERK";
+
+#[test]
+fn an_ipo_allocation_with_its_product_change_is_a_buy_of_the_listed_instrument() {
+    let spectra = import(&[
+        &format!(
+            "12-06-2026,19:10,12-06-2026,{LISTED},\"Verkoop 13 @ 175,92 USD\",,USD,\"2286,96\",USD,\"2286,96\",00000000-0000-4000-8000-000000000005"
+        ),
+        &format!(
+            "12-06-2026,13:04,12-06-2026,{LISTED},PRODUCTWIJZIGING : Koop 13 @ 135 USD,,USD,\"0,00\",USD,\"0,00\","
+        ),
+        &format!(
+            "12-06-2026,13:04,12-06-2026,{PLACEHOLDER},\"PRODUCTWIJZIGING : Verkoop 13 @ 116,6607 EUR\",,EUR,\"0,00\",EUR,\"6192,52\","
+        ),
+        &format!(
+            "12-06-2026,12:44,12-06-2026,{PLACEHOLDER},BEURSGANG: Koop 13 @ 0 EUR,,EUR,\"-1520,35\",EUR,\"6192,52\","
+        ),
+    ]);
+
+    let all = ledger(&spectra);
+    assert_eq!(all.len(), 2, "{all:#?}");
+    let buy = all
+        .iter()
+        .find(|t| t.transaction_type == TransactionType::Buy)
+        .expect("a Buy");
+    assert_eq!(buy.instrument.as_ref().unwrap().isin, "US0000000051");
+    assert_eq!(buy.amount, Some(money("-1520.35", "EUR")));
+    let bought = trade(buy);
+    assert_eq!(bought.quantity, dec("13"));
+    assert_eq!(bought.price, money("135", "USD"));
+    assert_eq!(bought.gross, money("1755", "USD"));
+    assert_eq!(bought.fees, money("3.76", "EUR"));
+    assert_eq!(bought.fx_rate, Some(dec("1.157202")));
+    assert_eq!(bought.settled, money("-1520.35", "EUR"));
+    assert!(
+        all.iter()
+            .any(|t| t.transaction_type == TransactionType::Sell),
+        "{all:#?}"
+    );
+    let open = spectra
+        .list_holdings(&HoldingQuery {
+            account: None,
+            include_closed: false,
+        })
+        .unwrap();
+    assert!(open.is_empty(), "the IPO Holding is sold: {open:#?}");
+}
+
+#[test]
+fn an_ipo_allocation_without_its_product_change_stays_unclassified() {
+    let spectra = import(&[&format!(
+        "12-06-2026,12:44,12-06-2026,{PLACEHOLDER},BEURSGANG: Koop 13 @ 0 EUR,,EUR,\"-1520,35\",EUR,\"6192,52\","
+    )]);
+
+    assert_eq!(
+        types_and_amounts(&spectra),
+        vec![(
+            TransactionType::Unclassified,
+            Some(money("-1520.35", "EUR"))
+        )]
+    );
+}

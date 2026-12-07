@@ -15,6 +15,7 @@ mod delisting;
 mod dividend;
 mod fx_conversion;
 mod internal;
+mod ipo;
 mod overridden;
 mod reversal;
 mod single_row;
@@ -39,6 +40,9 @@ const GROUPING_RULES: &[GroupingRule] = &[
     overridden::group,
     withdrawal::group,
     internal::group,
+    // IPO allocations take their product change before Corporate Actions
+    // could pair its legs.
+    ipo::group,
     corporate_action::group,
     // Delistings take their cash settlements before reversals could pair a
     // settlement with its own reversal.

@@ -46,6 +46,10 @@ pub(super) enum RowKind {
     /// A delisting leg (`DELISTING: Verkoop 12 @ 0 USD`); with a cash
     /// settlement of the same day it is a Trade at the settled price.
     Delisting,
+    /// An IPO allocation on DEGIRO's placeholder product (`BEURSGANG: Koop
+    /// 13 @ 0 EUR`), carrying the cost; with the product change to the
+    /// listed Instrument it is a Buy.
+    IpoAllocation,
     /// Units received for nothing (`SPIN-OFF: Koop 1 @ 0 USD`,
     /// `STOCK DIVIDEND: …`): a Buy at zero cost.
     FreeUnits,
@@ -126,6 +130,7 @@ pub(super) const CLASSIFICATION_RULES: &[(&str, RowKind)] = &[
     ),
     (r"^(DELISTING|DESLISTAMIENTO)\s*:", RowKind::Delisting),
     (r"^(SPIN-OFF|STOCK DIVIDEND)\s*:", RowKind::FreeUnits),
+    (r"^(BEURSGANG|IPO)\s*:", RowKind::IpoAllocation),
     (
         r"^(Contante Verrekening Aandelen|Corporate Action Cash Settlement Stock)$",
         RowKind::CashSettlement,
