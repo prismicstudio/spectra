@@ -308,3 +308,27 @@ fn an_fx_pair_with_both_legs_labelled_debit_still_pairs() {
     assert_eq!(all.len(), 1, "{all:#?}");
     assert_eq!(all[0].transaction_type, TransactionType::FxConversion);
 }
+
+#[test]
+fn accrued_interest_settled_through_fx_stays_part_of_the_trade() {
+    let id = "00000000-0000-4000-8000-000000000004";
+    let spectra = import(&[
+        &format!(
+            "02-04-2024,10:00,02-04-2024,{BOND},Valuta Creditering,\"1,0800\",USD,\"1059,90\",USD,\"0,00\",{id}"
+        ),
+        &format!(
+            "02-04-2024,10:00,02-04-2024,{BOND},Valuta Debitering,,EUR,\"-981,39\",EUR,\"0,00\",{id}"
+        ),
+        &format!(
+            "02-04-2024,10:00,02-04-2024,{BOND},Meegekochte Rente,,USD,\"-0,90\",USD,\"-1059,90\",{id}"
+        ),
+        &format!(
+            "02-04-2024,10:00,02-04-2024,{BOND},\"Koop 1.000 @ 105,9 USD\",,USD,\"-1059,00\",USD,\"-1059,00\",{id}"
+        ),
+    ]);
+
+    let all = ledger(&spectra);
+    assert_eq!(all.len(), 1, "{all:#?}");
+    assert_eq!(all[0].transaction_type, TransactionType::Buy);
+    assert_eq!(all[0].amount, Some(money("-981.39", "EUR")));
+}

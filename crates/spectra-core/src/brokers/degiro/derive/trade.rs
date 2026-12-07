@@ -31,7 +31,8 @@ pub(super) fn group(pool: &mut Pool) {
         if let Some(draft) = trade_draft(pool, &rows) {
             pool.emit(draft);
             // Accrued interest bought or sold with a bond is interest, not
-            // part of the bond's cost or proceeds.
+            // part of the bond's cost or proceeds (unless settled through
+            // FX, see `trade_draft`).
             for accrued in rows.iter().filter(|r| r.kind == RowKind::AccruedInterest) {
                 if pool.is_open(accrued.index) {
                     pool.group(TransactionType::Interest, &[accrued.index]);
@@ -135,6 +136,15 @@ fn trade_draft(pool: &Pool, rows: &[PoolRow]) -> Option<Draft> {
     let mut indices: Vec<usize> = fills.iter().map(|(i, _)| *i).collect();
     indices.extend(fees.iter().map(|r| r.index));
     indices.extend(fx.iter().map(|r| r.index));
+    // Accrued interest in another currency than the settlement is settled
+    // through the order's FX legs: it stays part of the Trade, as booking it
+    // apart as well would count it twice.
+    indices.extend(
+        rows.iter()
+            .filter(|r| r.kind == RowKind::AccruedInterest)
+            .filter(|r| r.row.amount.is_some_and(|m| m.currency != settlement))
+            .map(|r| r.index),
+    );
     let settled: Decimal = indices
         .iter()
         .filter_map(|&i| pool.row(i).row.amount)
