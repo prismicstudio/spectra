@@ -960,3 +960,20 @@ fn a_listing_no_source_knows_is_a_failure_once_every_candidate_was_tried() {
     assert_eq!(report.failures.len(), 1, "{:?}", report.failures);
     assert!(holding(&w.spectra, ACME).valuation.is_none());
 }
+
+#[test]
+fn a_listing_without_closes_over_the_days_held_falls_back_and_stays_last() {
+    let w = world();
+    // Amsterdam is known but has nothing for November.
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-12-01"), "49");
+    w.prices.close("GY", "AC1", "EUR", date("2026-11-25"), "51");
+
+    refresh(&w.spectra, "2026-11-26", false);
+    let v = holding(&w.spectra, ACME).valuation.unwrap();
+    assert_eq!((v.exchange.as_str(), v.ticker.as_str()), ("GY", "AC1"));
+
+    // The next refresh does not go back to the Listing without closes.
+    refresh(&w.spectra, "2026-11-27", false);
+    assert_eq!(chosen(&w.spectra, ACME), pair("GY", "AC1"));
+}

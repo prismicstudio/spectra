@@ -660,3 +660,74 @@ fn the_known_value_leaves_out_unpriced_holdings_while_the_value_stays_unknown() 
     );
     assert!(history.unpriced[0].days > 0);
 }
+
+#[test]
+fn a_closed_holding_without_any_close_is_valued_at_its_trade_prices() {
+    let w = world();
+    // A bond no price source knows: bought, then sold a week later.
+    let bond = format!("RABO CERT,{}", "XS0000000013");
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            cash("01-11-2026", "iDEAL Deposit", "2000,00"),
+            order(
+                "02-11-2026",
+                1,
+                &bond,
+                "Koop 10 @ 100 EUR",
+                "EUR",
+                "-1000,00",
+            ),
+            order(
+                "09-11-2026",
+                2,
+                &bond,
+                "Verkoop 10 @ 110 EUR",
+                "EUR",
+                "1100,00",
+            ),
+        ],
+    );
+    refresh(&w.spectra, "2026-11-12");
+
+    let history = w.spectra.value_history(&query("2026-11-12")).unwrap();
+    let on = |day: &str| {
+        history
+            .points
+            .iter()
+            .find(|p| p.date == date(day))
+            .unwrap()
+            .value
+    };
+    // Cash 999 + 10 × 100 while held at the buy price; no gap.
+    assert_eq!(on("2026-11-05"), Some(eur("1999")));
+    assert_eq!(on("2026-11-10"), Some(eur("2098")));
+    assert!(history.unpriced.is_empty(), "{:?}", history.unpriced);
+}
+
+#[test]
+fn an_open_holding_without_any_close_stays_a_gap() {
+    let w = world();
+    let bond = format!("RABO CERT,{}", "XS0000000013");
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            cash("01-11-2026", "iDEAL Deposit", "2000,00"),
+            order(
+                "02-11-2026",
+                1,
+                &bond,
+                "Koop 10 @ 100 EUR",
+                "EUR",
+                "-1000,00",
+            ),
+        ],
+    );
+    refresh(&w.spectra, "2026-11-12");
+
+    let history = w.spectra.value_history(&query("2026-11-12")).unwrap();
+    assert_eq!(history.points.last().unwrap().value, None);
+    assert_eq!(history.unpriced.len(), 1);
+}
