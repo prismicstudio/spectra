@@ -204,3 +204,23 @@ fn a_symbol_yahoo_does_not_know_falls_back_to_the_next_suffix_of_the_exchange() 
     assert_eq!(symbols, vec!["2KQ.DE", "2KQ.F"]);
     assert!(!series.closes.is_empty());
 }
+
+#[test]
+fn a_symbol_without_closes_over_a_week_falls_back_to_the_next_suffix() {
+    let empty = r#"{"chart":{"result":[{"meta":{"currency":"EUR","gmtoffset":3600},"timestamp":[],"indicators":{"quote":[{"close":[]}]}}],"error":null}}"#;
+    let http = Arc::new(
+        RecordedHttp::new()
+            .respond(200, empty)
+            .respond(200, IWDA_AS),
+    );
+    let series = yahoo(&http)
+        .daily_closes(
+            &listing("GR", "2KQ"),
+            date("2026-11-16"),
+            date("2026-11-25"),
+        )
+        .unwrap();
+
+    assert_eq!(http.requests().len(), 2);
+    assert!(!series.closes.is_empty());
+}
