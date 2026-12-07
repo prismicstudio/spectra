@@ -379,6 +379,17 @@ fn book_corporate_action(
         std::mem::swap(&mut action.from, &mut action.to);
     }
     let mut book = books.remove(&(Some(account.0), action.from.instrument.isin.clone()))?;
+    // A Corporate Action into a new ISIN that covers only part of the units
+    // (a reverse split whose fractional remainder DEGIRO settles in cash
+    // separately) moves only that part; the rest stays on the old ISIN.
+    if action.from.instrument.isin != action.to.instrument.isin
+        && !action.from.quantity.is_zero()
+        && book.quantity > action.from.quantity
+    {
+        let moved = carve(method, &mut book, action.from.quantity);
+        books.insert((Some(account.0), book.instrument.isin.clone()), book);
+        book = moved;
+    }
     let split = (action.from.quantity != action.to.quantity && !action.from.quantity.is_zero())
         .then(|| Split {
             date: action.effective_at.date(),
@@ -409,6 +420,38 @@ fn book_corporate_action(
         }
     }
     split
+}
+
+/// Takes `quantity` units out of `book` at their share of its cost, as a
+/// Book of their own; no Realized P/L.
+fn carve(method: CostMethod, book: &mut Book, quantity: Decimal) -> Book {
+    let mut moved = book.clone();
+    moved.quantity = quantity;
+    book.quantity -= quantity;
+    let take = |ledger: &mut Option<Ledger>| {
+        ledger.as_mut().map(|ledger| {
+            let before = ledger.held.cost;
+            cost_method::book(
+                method,
+                &mut ledger.held,
+                Change::Dispose {
+                    quantity,
+                    proceeds: Decimal::ZERO,
+                },
+            );
+            Ledger {
+                currency: ledger.currency,
+                held: Held {
+                    quantity,
+                    cost: before - ledger.held.cost,
+                },
+                realized: Decimal::ZERO,
+            }
+        })
+    };
+    moved.trading = take(&mut book.trading);
+    moved.base = take(&mut book.base);
+    moved
 }
 
 /// Two Holdings of the same Instrument as one.

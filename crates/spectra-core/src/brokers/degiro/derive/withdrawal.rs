@@ -1,11 +1,17 @@
-//! Withdrawals. DEGIRO writes one withdrawal as three rows on one day:
+//! Withdrawals. DEGIRO writes one withdrawal as three rows:
 //! `Processed Flatex Withdrawal` −X, later `Processed Flatex Withdrawal` +X and
-//! `flatex terugstorting` −X. The −/+ pair cancels out and is Internal; the
-//! payout row is the Withdrawal (left to `single_row`).
+//! `flatex terugstorting` −X. The later two usually follow on the same or the
+//! next day, but can take a week. The −/+ pair cancels out and is Internal;
+//! the payout row is the Withdrawal (left to `single_row`).
+
+use chrono::Days;
 
 use super::Pool;
 use crate::brokers::degiro::rules::RowKind;
 use crate::{Decimal, TransactionType};
+
+/// The most days between the −X and the +X `Processed Flatex Withdrawal`.
+const MAX_DAYS: u64 = 14;
 
 pub(super) fn group(pool: &mut Pool) {
     let processed = pool.open_of(RowKind::WithdrawalProcessed);
@@ -13,7 +19,8 @@ pub(super) fn group(pool: &mut Pool) {
         let amount = negative.row.amount.expect("negative rows have an amount");
         let positive = processed.iter().find(|p| {
             pool.is_open(p.index)
-                && p.row.booked_on == negative.row.booked_on
+                && (negative.row.booked_on..=negative.row.booked_on + Days::new(MAX_DAYS))
+                    .contains(&p.row.booked_on)
                 && p.row
                     .amount
                     .is_some_and(|m| m.currency == amount.currency && m.amount == -amount.amount)

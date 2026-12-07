@@ -25,7 +25,10 @@ fn single_row_type(row: &PoolRow) -> TransactionType {
         RowKind::Deposit if positive => Deposit,
         RowKind::Interest => Interest,
         RowKind::StandaloneFee | RowKind::TransactionFee if negative => Fee,
-        RowKind::PaymentReservation | RowKind::CashSweep | RowKind::CashAccountTransfer => Internal,
+        RowKind::PaymentReservation
+        | RowKind::CashSweep
+        | RowKind::CashAccountTransfer
+        | RowKind::MoneyMarketConversion => Internal,
         RowKind::WithdrawalPayout | RowKind::WithdrawalProcessed if negative => Withdrawal,
         _ => Unclassified,
     }

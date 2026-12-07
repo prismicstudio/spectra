@@ -30,6 +30,13 @@ pub(super) fn group(pool: &mut Pool) {
     for (_, rows) in orders {
         if let Some(draft) = trade_draft(pool, &rows) {
             pool.emit(draft);
+            // Accrued interest bought or sold with a bond is interest, not
+            // part of the bond's cost or proceeds.
+            for accrued in rows.iter().filter(|r| r.kind == RowKind::AccruedInterest) {
+                if pool.is_open(accrued.index) {
+                    pool.group(TransactionType::Interest, &[accrued.index]);
+                }
+            }
         }
     }
 }

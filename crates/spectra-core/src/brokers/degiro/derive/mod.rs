@@ -11,10 +11,12 @@
 //! [`GROUPING_RULES`] at the right position. Earlier rules get first pick.
 
 mod corporate_action;
+mod delisting;
 mod dividend;
 mod fx_conversion;
 mod internal;
 mod overridden;
+mod reversal;
 mod single_row;
 mod trade;
 mod withdrawal;
@@ -38,6 +40,10 @@ const GROUPING_RULES: &[GroupingRule] = &[
     withdrawal::group,
     internal::group,
     corporate_action::group,
+    // Delistings take their cash settlements before reversals could pair a
+    // settlement with its own reversal.
+    delisting::group,
+    reversal::group,
     // Trades take FX pairs with an Order Id, so they run before Dividends
     // (which take the automatic ones that settle them); the rest are FX Conversions.
     trade::group,
