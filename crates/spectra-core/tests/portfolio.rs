@@ -9,7 +9,8 @@ use common::*;
 use spectra_core::market::fake::{FakeFx, FakePrices, FakeResolver};
 use spectra_core::market::{AssetType, ListingCandidate, Providers, RefreshRequest};
 use spectra_core::{
-    AccountId, Currency, Money, NaiveDate, PortfolioQuery, PortfolioSummary, Spectra, ValuePoint,
+    AccountId, Currency, EstimateReason, Money, NaiveDate, PortfolioQuery, PortfolioSummary,
+    Spectra, ValuePoint,
 };
 
 const ACME: &str = "NL0000000016";
@@ -646,19 +647,19 @@ fn the_known_value_leaves_out_unpriced_holdings_while_the_value_stays_unknown() 
 
     // Named with the days it left without a value, for the Dashboard.
     let spans: Vec<_> = history
-        .unpriced
+        .estimated
         .iter()
-        .map(|s| (s.instrument.isin.as_str(), s.to, s.missing_rate))
+        .map(|s| (s.instrument.isin.as_str(), s.to, s.reason))
         .collect();
     // ACME's only close is of 2026-11-25; GLOBEX has none.
     assert_eq!(
         spans,
         [
-            (ACME, date("2026-11-24"), false),
-            (GLOBEX, date("2026-11-27"), false)
+            (ACME, date("2026-11-24"), EstimateReason::NoPrice),
+            (GLOBEX, date("2026-11-27"), EstimateReason::NoPrice)
         ]
     );
-    assert!(history.unpriced[0].days > 0);
+    assert!(history.estimated[0].days > 0);
 }
 
 #[test]
@@ -703,7 +704,31 @@ fn a_closed_holding_without_any_close_is_valued_at_its_trade_prices() {
     // Cash 999 + 10 × 100 while held at the buy price; no gap.
     assert_eq!(on("2026-11-05"), Some(eur("1999")));
     assert_eq!(on("2026-11-10"), Some(eur("2098")));
-    assert!(history.unpriced.is_empty(), "{:?}", history.unpriced);
+    // Marked as estimated, on the days and in the returns over them.
+    let held = history
+        .points
+        .iter()
+        .find(|p| p.date == date("2026-11-05"))
+        .unwrap();
+    assert!(held.estimated);
+    assert!(!history.points.last().unwrap().estimated);
+    let spans: Vec<_> = history
+        .estimated
+        .iter()
+        .map(|s| (s.instrument.isin.as_str(), s.from, s.to, s.reason))
+        .collect();
+    assert_eq!(
+        spans,
+        [(
+            "XS0000000013",
+            date("2026-11-02"),
+            date("2026-11-08"),
+            EstimateReason::TradePrice
+        )]
+    );
+    let returns = w.spectra.portfolio_returns(&query("2026-11-12")).unwrap();
+    let all = returns.returns.last().unwrap();
+    assert!(all.estimated, "{all:?}");
 }
 
 #[test]
@@ -729,5 +754,5 @@ fn an_open_holding_without_any_close_stays_a_gap() {
 
     let history = w.spectra.value_history(&query("2026-11-12")).unwrap();
     assert_eq!(history.points.last().unwrap().value, None);
-    assert_eq!(history.unpriced.len(), 1);
+    assert_eq!(history.estimated.len(), 1);
 }

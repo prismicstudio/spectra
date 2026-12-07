@@ -8,6 +8,7 @@ import {
   seriesStart,
   useDashboardRange,
 } from "@/lib/period"
+import { EstimatedChip } from "@/components/estimated-chip"
 import { LoadError, Notice } from "@/components/status-message"
 
 import { FiguresPending, SignedAmount, Unknown } from "./figures"
@@ -83,6 +84,7 @@ function ValueHeadline() {
                 <span className="text-[13px] text-muted-foreground">
                   {start ? describePeriod(period, { start }) : null}
                 </span>
+                {period.estimated && <EstimatedChip />}
               </>
             ) : (
               <Skeleton className="h-4 w-40" />

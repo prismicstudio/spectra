@@ -92,6 +92,9 @@ pub struct PeriodReturn {
     /// or rate it needs is missing, or when nothing was invested.
     #[serde(with = "rust_decimal::serde::str_option")]
     pub twr_pct: Option<Decimal>,
+    /// Some day in the range had no exact value: a Holding was valued at
+    /// its trade price, or left out (and the return bridged over the day).
+    pub estimated: bool,
 }
 
 /// One day of a series: the value at the day's close and the capital added
@@ -101,6 +104,9 @@ pub(crate) struct SeriesDay {
     pub date: NaiveDate,
     pub value: Option<Decimal>,
     pub capital: Option<Decimal>,
+    /// The value is not exact: some Holding was valued at its trade price.
+    /// (A `None` value counts as not exact too.)
+    pub estimated: bool,
 }
 
 /// The Period Return of every range over `days` (one per calendar day,
@@ -151,6 +157,7 @@ fn measure(
         date: start,
         value: Some(Decimal::ZERO),
         capital: Some(Decimal::ZERO),
+        estimated: false,
     };
     let start_day = days
         .iter()
@@ -164,6 +171,9 @@ fn measure(
         Some(cents(Money::new(change - added, base)))
     })();
     let within = days[..=end].iter().filter(|d| d.date > start);
+    let estimated = std::iter::once(&start_day)
+        .chain(within.clone())
+        .any(|d| d.estimated || d.value.is_none());
     PeriodReturn {
         range,
         from,
@@ -171,6 +181,7 @@ fn measure(
         clamped,
         gain,
         twr_pct: end_day.value.and_then(|_| time_weighted(start_day, within)),
+        estimated,
     }
 }
 
@@ -233,6 +244,7 @@ mod tests {
                 date: start + Days::new(i as u64),
                 value: value.map(Decimal::from),
                 capital: Some(Decimal::from(*capital)),
+                estimated: false,
             })
             .collect()
     }

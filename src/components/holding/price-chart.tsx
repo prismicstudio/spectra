@@ -54,6 +54,7 @@ import {
   rangeItems,
   seriesStart,
 } from "@/lib/period"
+import { EstimatedChip } from "@/components/estimated-chip"
 
 const chartConfig = {
   close: { label: "Close", color: "var(--chart-1)" },
@@ -237,6 +238,7 @@ export function PriceChart({ detail }: { detail: HoldingDetail }) {
               {describePeriod(period, { start, since: "first buy" })}
             </span>
           ) : null}
+          {period.estimated && <EstimatedChip />}
         </p>
       ) : null}
 

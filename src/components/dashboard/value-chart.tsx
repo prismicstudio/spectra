@@ -23,13 +23,13 @@ import {
   parseIso,
   shortDate,
 } from "@/lib/chart-format"
-import { chartRows } from "./chart-range"
+import { chartRows, type ChartRow } from "./chart-range"
 import { LoadError } from "@/components/status-message"
-import { UnpricedDialog } from "./unpriced-dialog"
+import { EstimatedDialog } from "./estimated-dialog"
 
 const chartConfig = {
   value: { label: "Portfolio value", color: "var(--chart-1)" },
-  partial: { label: "Known value (partial)", color: "var(--tx-unclassified)" },
+  estimate: { label: "Estimated value", color: "var(--tx-unclassified)" },
   netInvested: { label: "Net invested", color: "var(--chart-3)" },
 } satisfies ChartConfig
 
@@ -57,7 +57,9 @@ export function ValueChart() {
     () => (data ? chartRows(data.points, period?.from) : []),
     [data, period]
   )
-  const hasGap = rows.some((r) => r.value === null)
+  const hasEstimate = rows.some((r) => r.estimate !== null)
+  // Days without a value may still be filled by the refresh.
+  const hasGap = data?.points.some((p) => p.value === null) ?? false
   const currency = data?.baseCurrency ?? "EUR"
   const axis = useMemo(() => currencyFormat(currency, 0), [currency])
   const exact = useMemo(() => currencyFormat(currency, 2), [currency])
@@ -143,10 +145,13 @@ export function ValueChart() {
                       longDate.format(parseIso(String(label)))
                     }
                     formatter={(value, name, item) =>
-                      // The partial line only adds something on gap days.
-                      name === "partial" &&
-                      (item.payload as { value: number | null }).value !==
-                        null ? null : (
+                      // One value row per day: the exact one, or else the
+                      // estimate.
+                      (name === "estimate" &&
+                        (item.payload as ChartRow).value !== null) ||
+                      (name === "value" &&
+                        value == null &&
+                        (item.payload as ChartRow).estimate !== null) ? null : (
                         <TooltipRow
                           label={
                             chartConfig[name as keyof typeof chartConfig]
@@ -173,11 +178,11 @@ export function ValueChart() {
                 connectNulls={false}
                 isAnimationActive={false}
               />
-              {hasGap && (
+              {hasEstimate && (
                 <Line
-                  dataKey="partial"
+                  dataKey="estimate"
                   type="monotone"
-                  stroke="var(--color-partial)"
+                  stroke="var(--color-estimate)"
                   strokeWidth={1.75}
                   strokeDasharray="4 3"
                   dot={false}
@@ -196,7 +201,9 @@ export function ValueChart() {
               />
             </AreaChart>
           </ChartContainer>
-          {hasGap && <UnpricedDialog spans={data.unpriced} className="mt-3" />}
+          {hasEstimate && (
+            <EstimatedDialog spans={data.estimated} className="mt-3" />
+          )}
         </>
       )}
     </div>

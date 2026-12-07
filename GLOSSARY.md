@@ -100,6 +100,10 @@ _Avoid_: Performance, profit
 The Portfolio value counting only the Holdings that have a price and exchange rate, plus cash; shown, marked partial, while some Holding is unpriced. Never used for returns.
 _Avoid_: Estimated value
 
+**Estimated**:
+A value or Period Return that rests on days without an exact value: a closed Holding without any market data valued at its trade prices, or a Holding without a price left out.
+_Avoid_: Approximate, partial (for returns)
+
 **Period Return**:
 The gain over a chosen period: the change in market value minus the net capital added during it; Total Return is the Period Return over all time.
 _Avoid_: Performance, profit

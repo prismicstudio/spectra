@@ -2,13 +2,15 @@ import type { ValuePoint } from "@/api/portfolio"
 
 export interface ChartRow {
   date: string
+  /** The exact value; null on days without one. */
   value: number | null
   /**
-   * The known value on days whose full value is unknown (some Holding had
-   * no price or rate), and on the known days on either side of such a run
-   * so its line joins the value's; null elsewhere.
+   * On days without an exact value, the best known one: the value with
+   * trade prices for Holdings without market data, else the known value
+   * (leaving unpriced Holdings out). Also on the exact days on either side
+   * of such a run, so its line joins the value's; null elsewhere.
    */
-  partial: number | null
+  estimate: number | null
   netInvested: number | null
 }
 
@@ -19,12 +21,13 @@ export function chartRows(
 ): ChartRow[] {
   const kept = points.filter((p) => !from || p.date >= from)
   const amount = (m: ValuePoint["value"]) => (m ? Number(m.amount) : null)
-  const gap = (i: number) => i >= 0 && i < kept.length && !kept[i].value
+  const inexact = (i: number) =>
+    i >= 0 && i < kept.length && (!kept[i].value || kept[i].estimated)
   return kept.map((p, i) => ({
     date: p.date,
-    value: amount(p.value),
-    partial:
-      gap(i) || gap(i - 1) || gap(i + 1)
+    value: inexact(i) ? null : amount(p.value),
+    estimate:
+      inexact(i) || inexact(i - 1) || inexact(i + 1)
         ? amount(p.value ?? p.knownValue)
         : null,
     netInvested: amount(p.netInvested),
