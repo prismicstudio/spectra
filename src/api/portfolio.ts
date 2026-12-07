@@ -61,11 +61,28 @@ export const ValuePointSchema = z.object({
 
 export type ValuePoint = z.infer<typeof ValuePointSchema>
 
+/** Mirrors `spectra_core::UnpricedSpan`. */
+export const UnpricedSpanSchema = z.object({
+  instrument: InstrumentRefSchema,
+  /** The Holding it belongs to now (differs after an ISIN change). */
+  holdingIsin: z.string(),
+  /** First and last day without a value. */
+  from: z.string(),
+  to: z.string(),
+  days: z.number(),
+  /** A close was there but no exchange rate. */
+  missingRate: z.boolean(),
+})
+
+export type UnpricedSpan = z.infer<typeof UnpricedSpanSchema>
+
 /** Mirrors `spectra_core::ValueHistory`. */
 export const ValueHistorySchema = z.object({
   baseCurrency: z.string(),
   /** One per calendar day, oldest first. */
   points: z.array(ValuePointSchema),
+  /** Holdings that left days without a value. */
+  unpriced: z.array(UnpricedSpanSchema),
 })
 
 export type ValueHistory = z.infer<typeof ValueHistorySchema>

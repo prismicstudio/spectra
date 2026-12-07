@@ -643,4 +643,20 @@ fn the_known_value_leaves_out_unpriced_holdings_while_the_value_stays_unknown() 
     let last = history.points.last().unwrap();
     assert_eq!(last.value, None);
     assert_eq!(last.known_value, Some(eur("786.07")));
+
+    // Named with the days it left without a value, for the Dashboard.
+    let spans: Vec<_> = history
+        .unpriced
+        .iter()
+        .map(|s| (s.instrument.isin.as_str(), s.to, s.missing_rate))
+        .collect();
+    // ACME's only close is of 2026-11-25; GLOBEX has none.
+    assert_eq!(
+        spans,
+        [
+            (ACME, date("2026-11-24"), false),
+            (GLOBEX, date("2026-11-27"), false)
+        ]
+    );
+    assert!(history.unpriced[0].days > 0);
 }

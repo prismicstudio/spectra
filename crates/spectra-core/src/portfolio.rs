@@ -96,6 +96,26 @@ pub struct ValueHistory {
     pub base_currency: Currency,
     /// One per calendar day, oldest first.
     pub points: Vec<ValuePoint>,
+    /// The Holdings that left days without a value, by first such day.
+    pub unpriced: Vec<UnpricedSpan>,
+}
+
+/// A Holding that had no close (or no exchange rate for it) on some days it
+/// was held, leaving those days' value unknown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnpricedSpan {
+    pub instrument: InstrumentRef,
+    /// The ISIN of the Holding it is part of now (it differs after an ISIN
+    /// change), to open its detail.
+    pub holding_isin: String,
+    /// The first and last day without a value; days between may have one.
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    /// How many days had no value.
+    pub days: u32,
+    /// A close was there but no exchange rate to the Base Currency.
+    pub missing_rate: bool,
 }
 
 /// The Period Return of the Portfolio over every range.
@@ -263,6 +283,7 @@ impl Spectra {
             return Ok(ValueHistory {
                 base_currency: base,
                 points,
+                unpriced: Vec::new(),
             });
         };
 
@@ -273,6 +294,13 @@ impl Spectra {
             splits,
         };
 
+        // The latest name of each ISIN, for the Holdings left unpriced.
+        let names: HashMap<String, InstrumentRef> = transactions
+            .iter()
+            .filter_map(|t| t.instrument.clone())
+            .map(|i| (i.isin.clone(), i))
+            .collect();
+        let mut unpriced: BTreeMap<String, UnpricedSpan> = BTreeMap::new();
         let mut flows = transactions.iter().peekable();
         let mut changes = timeline.iter().peekable();
         let mut held = &crate::holdings::Quantities::new();
@@ -300,8 +328,27 @@ impl Spectra {
             let holdings: Vec<Option<Money>> = held
                 .iter()
                 .map(|(isin, quantity)| {
-                    let close = book.close_on(isin, day)?;
-                    to_base.convert(Money::new(close.amount * quantity, close.currency), day)
+                    let close = book.close_on(isin, day);
+                    let value = close.and_then(|close| {
+                        to_base.convert(Money::new(close.amount * quantity, close.currency), day)
+                    });
+                    if value.is_none() {
+                        let span = unpriced.entry(isin.clone()).or_insert(UnpricedSpan {
+                            instrument: names.get(isin).cloned().unwrap_or(InstrumentRef {
+                                isin: isin.clone(),
+                                name: isin.clone(),
+                            }),
+                            holding_isin: book.successor.get(isin).unwrap_or(isin).clone(),
+                            from: day,
+                            to: day,
+                            days: 0,
+                            missing_rate: false,
+                        });
+                        span.to = day;
+                        span.days += 1;
+                        span.missing_rate |= close.is_some();
+                    }
+                    value
                 })
                 .collect();
             let cash: Vec<Option<Money>> = cash
@@ -317,9 +364,12 @@ impl Spectra {
             });
             day = day + Days::new(1);
         }
+        let mut unpriced: Vec<UnpricedSpan> = unpriced.into_values().collect();
+        unpriced.sort_by(|a, b| (a.from, &a.instrument.name).cmp(&(b.from, &b.instrument.name)));
         Ok(ValueHistory {
             base_currency: base,
             points,
+            unpriced,
         })
     }
 

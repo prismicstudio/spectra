@@ -24,7 +24,8 @@ import {
   shortDate,
 } from "@/lib/chart-format"
 import { chartRows } from "./chart-range"
-import { LoadError, Notice } from "@/components/status-message"
+import { LoadError } from "@/components/status-message"
+import { UnpricedDialog } from "./unpriced-dialog"
 
 const chartConfig = {
   value: { label: "Portfolio value", color: "var(--chart-1)" },
@@ -195,12 +196,7 @@ export function ValueChart() {
               />
             </AreaChart>
           </ChartContainer>
-          {hasGap && (
-            <Notice tone="danger" className="mt-3">
-              The dashed line is the known value: on those days a Holding had no
-              price or exchange rate, so it is left out.
-            </Notice>
-          )}
+          {hasGap && <UnpricedDialog spans={data.unpriced} className="mt-3" />}
         </>
       )}
     </div>
