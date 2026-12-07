@@ -1,6 +1,8 @@
 //! Stored Listings and the Listing choice: (1) the currency of the
 //! Instrument's Trades, (2) the home exchange of the ISIN's country,
-//! (3) a stable tiebreak. A user override always wins.
+//! (3) the preferred exchange (see [`exchanges::EXCHANGES`]), then a stable
+//! tiebreak. A user override always wins; when the choice has no prices,
+//! the next in [`ranked`] order is tried.
 
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -141,9 +143,47 @@ pub(crate) fn choose<C: Candidate>(
     {
         pool = home;
     }
-    // (3) Stable tiebreak.
-    pool.into_iter().min_by(|&a, &b| {
-        (candidates[a].exchange(), candidates[a].ticker())
-            .cmp(&(candidates[b].exchange(), candidates[b].ticker()))
-    })
+    // (3) Preferred exchange, then a stable tiebreak.
+    pool.into_iter().min_by_key(|&i| tiebreak(&candidates[i]))
+}
+
+fn tiebreak<C: Candidate>(c: &C) -> (usize, &str, &str) {
+    (
+        exchanges::preference(c.exchange()),
+        c.exchange(),
+        c.ticker(),
+    )
+}
+
+/// Every candidate, the automatic choice first and the others in the order
+/// to fall back to when a Listing turns out to have no prices.
+pub(crate) fn ranked<C: Candidate>(
+    isin: &str,
+    trade_currency: Option<Currency>,
+    candidates: &[C],
+) -> Vec<usize> {
+    let mut rest: Vec<&C> = candidates.iter().collect();
+    let mut order = Vec::new();
+    while let Some(pick) = choose(isin, trade_currency, &rest) {
+        let picked = rest.remove(pick);
+        order.push(
+            candidates
+                .iter()
+                .position(|c| std::ptr::eq(c, picked))
+                .expect("a candidate"),
+        );
+    }
+    order
+}
+
+impl<C: Candidate> Candidate for &C {
+    fn exchange(&self) -> &str {
+        (*self).exchange()
+    }
+    fn ticker(&self) -> &str {
+        (*self).ticker()
+    }
+    fn currency(&self) -> Option<Currency> {
+        (*self).currency()
+    }
 }

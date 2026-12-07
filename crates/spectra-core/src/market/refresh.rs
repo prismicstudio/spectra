@@ -14,7 +14,7 @@ use rusqlite::{OptionalExtension, Transaction as SqlTransaction, params};
 use serde::{Deserialize, Serialize};
 
 use super::fx::{FxPlan, store_rates};
-use super::listings::{Candidate, choose};
+use super::listings::{Candidate, ranked};
 use super::{FxRate, ListingCandidate, ListingRef, PriceSeries, ProviderError, Providers, now_utc};
 use crate::holdings::{Timeline, ToBase};
 use crate::{Currency, HoldingQuery, Result, Spectra, TransactionQuery, TransactionType};
@@ -556,52 +556,71 @@ impl Plan {
                     }),
                 }
             }
-            let automatic = choose(&planned.isin, planned.trade_currency, &candidates);
-            if let Some(i) = automatic {
+            let ranking = ranked(&planned.isin, planned.trade_currency, &candidates);
+            let overridden = planned
+                .override_id
+                .and_then(|id| candidates.iter().position(|c| c.id == Some(id)));
+            // An override is priced as chosen; the automatic choice falls
+            // back to the next candidate when the provider does not know it.
+            let attempts = overridden.map_or_else(|| ranking.clone(), |i| vec![i]);
+            let mut chosen = ranking.first().copied();
+            if !providers.prices.is_empty() {
+                let to = planned.held_until.map_or(self.today, |d| d.min(self.today));
+                let closed = planned.held_until.is_some();
+                for (n, &i) in attempts.iter().enumerate() {
+                    let last_attempt = n + 1 == attempts.len();
+                    let listing = &candidates[i];
+                    let reference = ListingRef {
+                        exchange: listing.exchange.clone(),
+                        ticker: listing.ticker.clone(),
+                    };
+                    let mut unknown = false;
+                    for (from, to) in missing_ranges(listing, planned.first_trade, to, closed) {
+                        let result = providers
+                            .prices
+                            .first(|p| p.daily_closes(&reference, from, to))
+                            .map_err(|errors| {
+                                unknown = errors.iter().all(|(_, e)| *e == ProviderError::NotFound);
+                                let (source, message) = describe(&errors);
+                                if !unknown || last_attempt {
+                                    fetched.failures.push(RefreshFailure {
+                                        subject: format!(
+                                            "{} ({})",
+                                            reference.ticker, reference.exchange
+                                        ),
+                                        source,
+                                        message: message.clone(),
+                                    });
+                                }
+                                message
+                            });
+                        let failed = result.is_err();
+                        fetched.prices.push(PriceFetch {
+                            from,
+                            to,
+                            isin: planned.isin.clone(),
+                            listing: reference.clone(),
+                            fetched_at: now_utc(),
+                            result,
+                        });
+                        if failed && unknown {
+                            break;
+                        }
+                    }
+                    if !unknown {
+                        if overridden.is_none() {
+                            chosen = Some(i);
+                        }
+                        break;
+                    }
+                }
+            }
+            if let Some(i) = chosen {
                 fetched.choices.push((
                     planned.isin.clone(),
                     candidates[i].exchange.clone(),
                     candidates[i].ticker.clone(),
                 ));
-            }
-            let effective = planned
-                .override_id
-                .and_then(|id| candidates.iter().position(|c| c.id == Some(id)))
-                .or(automatic);
-            let Some(i) = effective else {
-                continue;
-            };
-            if providers.prices.is_empty() {
-                continue;
-            }
-            let listing = &candidates[i];
-            let to = planned.held_until.map_or(self.today, |d| d.min(self.today));
-            let reference = ListingRef {
-                exchange: listing.exchange.clone(),
-                ticker: listing.ticker.clone(),
-            };
-            let closed = planned.held_until.is_some();
-            for (from, to) in missing_ranges(listing, planned.first_trade, to, closed) {
-                let result = providers
-                    .prices
-                    .first(|p| p.daily_closes(&reference, from, to))
-                    .map_err(|errors| {
-                        let (source, message) = describe(&errors);
-                        fetched.failures.push(RefreshFailure {
-                            subject: format!("{} ({})", reference.ticker, reference.exchange),
-                            source,
-                            message: message.clone(),
-                        });
-                        message
-                    });
-                fetched.prices.push(PriceFetch {
-                    from,
-                    to,
-                    isin: planned.isin.clone(),
-                    listing: reference.clone(),
-                    fetched_at: now_utc(),
-                    result,
-                });
             }
         }
         fetched

@@ -171,3 +171,36 @@ fn maps_failures_to_provider_errors() {
         assert!(expected(&error), "HTTP {status}: {error:?}");
     }
 }
+
+#[test]
+fn a_symbol_yahoo_does_not_know_falls_back_to_the_next_suffix_of_the_exchange() {
+    let http = Arc::new(
+        RecordedHttp::new()
+            .respond(404, NOT_FOUND)
+            .respond(200, IWDA_AS),
+    );
+    let series = yahoo(&http)
+        .daily_closes(
+            &listing("GR", "2KQ"),
+            date("2026-11-16"),
+            date("2026-11-25"),
+        )
+        .unwrap();
+
+    let symbols: Vec<String> = http
+        .requests()
+        .iter()
+        .map(|r| {
+            r.url
+                .split('?')
+                .next()
+                .unwrap()
+                .rsplit('/')
+                .next()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(symbols, vec!["2KQ.DE", "2KQ.F"]);
+    assert!(!series.closes.is_empty());
+}
