@@ -201,8 +201,14 @@ export function ValueChart() {
               />
             </AreaChart>
           </ChartContainer>
-          {hasEstimate && (
-            <EstimatedDialog spans={data.estimated} className="mt-3" />
+          {(hasEstimate || rows.some((r) => r.value === null)) && (
+            <EstimatedDialog
+              spans={data.estimated.filter(
+                (s) =>
+                  s.to >= rows[0].date && s.from <= rows[rows.length - 1].date
+              )}
+              className="mt-3"
+            />
           )}
         </>
       )}
