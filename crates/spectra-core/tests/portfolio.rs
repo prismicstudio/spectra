@@ -796,3 +796,51 @@ fn a_bond_quoted_in_percent_is_valued_at_what_was_paid_per_unit() {
     // Cash 2000 − 1060 + 1.000 × 1,059.
     assert_eq!(held.value, Some(eur("1999")));
 }
+
+#[test]
+fn after_an_isin_change_without_market_data_the_old_trade_prices_value_the_new_units() {
+    let w = world();
+    let old = "XS0000000021";
+    let new = "XS0000000039";
+    let split = |date: &str, isin: &str, name: &str, quantity: &str, price: &str, amount: &str| {
+        vec![format!(
+            "{date},07:30,{date},{name},{isin},\"SPLIT AANPASSING: {quantity} {name} @ {price} EUR ({isin})\",,EUR,\"{amount}\",EUR,\"0,00\","
+        )]
+    };
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            cash("01-11-2026", "iDEAL Deposit", "200,00"),
+            order(
+                "02-11-2026",
+                1,
+                &format!("OLD CO,{old}"),
+                "Koop 100 @ 1 EUR",
+                "EUR",
+                "-100,00",
+            ),
+            // 1:10 reverse split into a new ISIN.
+            split("05-11-2026", new, "NEW CO", "10", "10", "-100,00"),
+            split("05-11-2026", old, "OLD CO", "100", "1", "100,00"),
+            vec![format!(
+                "10-11-2026,15:00,10-11-2026,NEW CO,{new},DELISTING: Verkoop 10 @ 0 EUR,,EUR,\"0,00\",EUR,\"0,00\","
+            )],
+        ],
+    );
+    refresh(&w.spectra, "2026-11-12");
+
+    let history = w.spectra.value_history(&query("2026-11-12")).unwrap();
+    let on = |day: &str| {
+        history
+            .points
+            .iter()
+            .find(|p| p.date == date(day))
+            .unwrap()
+            .clone()
+    };
+    // Cash 99 + 10 new units at 1 / 0,1 = 10.
+    let after_split = on("2026-11-07");
+    assert_eq!(after_split.value, Some(eur("199")));
+    assert!(after_split.estimated);
+}

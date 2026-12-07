@@ -616,7 +616,17 @@ impl CloseBook {
     /// The last trade price of `isin` on or before `day`, per unit held
     /// that day (divided by the ratio of each split since the trade).
     fn trade_price_on(&self, isin: &String, day: NaiveDate) -> Option<Money> {
-        let (date, price) = self.trade_prices.get(isin)?.range(..=day).next_back()?;
+        // After an ISIN change the units may carry no Trades of their own:
+        // the ISINs they had before (see `successor`) price them then.
+        let predecessors = self
+            .successor
+            .iter()
+            .filter(|(_, next)| *next == isin)
+            .map(|(previous, _)| previous);
+        let (date, price) = std::iter::once(isin)
+            .chain(predecessors)
+            .filter_map(|i| self.trade_prices.get(i)?.range(..=day).next_back())
+            .max_by_key(|(date, _)| **date)?;
         let isins = [Some(isin), self.successor.get(isin)];
         let mut amount = price.amount;
         for split in &self.splits {
