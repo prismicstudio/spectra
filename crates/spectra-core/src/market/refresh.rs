@@ -14,7 +14,7 @@ use rusqlite::{OptionalExtension, Transaction as SqlTransaction, params};
 use serde::{Deserialize, Serialize};
 
 use super::fx::{FxPlan, store_rates};
-use super::listings::{Candidate, choose};
+use super::listings::{Candidate, ranked};
 use super::{FxRate, ListingCandidate, ListingRef, PriceSeries, ProviderError, Providers, now_utc};
 use crate::holdings::{Timeline, ToBase};
 use crate::{Currency, HoldingQuery, Result, Spectra, TransactionQuery, TransactionType};
@@ -206,7 +206,9 @@ impl Spectra {
                             COALESCE((SELECT MIN(date) FROM prices p WHERE p.listing_id = l.id),
                                      '9999-12-31')),
                         MAX(COALESCE(l.closes_to, ''),
-                            COALESCE((SELECT MAX(date) FROM prices p WHERE p.listing_id = l.id), ''))
+                            COALESCE((SELECT MAX(date) FROM prices p WHERE p.listing_id = l.id), '')),
+                        (SELECT MIN(date) FROM prices p WHERE p.listing_id = l.id),
+                        l.price_error
                  FROM listings l WHERE l.isin = ?1",
             )?;
             let listings = statement
@@ -221,6 +223,10 @@ impl Spectra {
                         last_price: r.get::<_, Option<String>>(4)?.and_then(|d| d.parse().ok()),
                         covered_from: r.get::<_, String>(5)?.parse().ok(),
                         covered_to: r.get::<_, String>(6)?.parse().ok(),
+                        first_price: r.get::<_, Option<String>>(7)?.and_then(|d| d.parse().ok()),
+                        unknown: r
+                            .get::<_, Option<String>>(8)?
+                            .is_some_and(|e| is_not_found(&e)),
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -423,12 +429,25 @@ struct Cand {
     ticker: String,
     currency: Option<Currency>,
     last_price: Option<NaiveDate>,
+    first_price: Option<NaiveDate>,
+    /// The last fetch found no closes for it at any source (see
+    /// `listings.price_error`); a temporary failure does not count.
+    unknown: bool,
     /// The earliest day its stored closes are complete from: the earliest
     /// `from` fetched (see `listings.closes_from`) or stored close.
     covered_from: Option<NaiveDate>,
     /// The latest day its stored closes are complete up to: the latest
     /// past day fetched (see `listings.closes_to`) or stored close.
     covered_to: Option<NaiveDate>,
+}
+
+impl Cand {
+    /// Whether a stored close may fall within `from..=to`.
+    fn has_close_within(&self, from: NaiveDate, to: NaiveDate) -> bool {
+        self.first_price
+            .zip(self.last_price)
+            .is_some_and(|(first, last)| first <= to && last >= from)
+    }
 }
 
 impl Candidate for Cand {
@@ -501,6 +520,13 @@ pub(crate) struct Fetched {
     failures: Vec<RefreshFailure>,
 }
 
+/// Whether a stored `price_error` (see [`describe`]) says that every source
+/// was asked and none knew the Listing.
+fn is_not_found(message: &str) -> bool {
+    let not_found = format!(": {}", ProviderError::NotFound);
+    message.split("; ").all(|part| part.ends_with(&not_found))
+}
+
 fn describe(errors: &[(&'static str, ProviderError)]) -> (String, String) {
     let sources = errors
         .iter()
@@ -551,57 +577,101 @@ impl Plan {
                         ticker: l.ticker,
                         currency: l.currency,
                         last_price: None,
+                        first_price: None,
+                        unknown: false,
                         covered_from: None,
                         covered_to: None,
                     }),
                 }
             }
-            let automatic = choose(&planned.isin, planned.trade_currency, &candidates);
-            if let Some(i) = automatic {
+            let mut ranking = ranked(&planned.isin, planned.trade_currency, &candidates);
+            // Listings no source had closes for go last, so the choice does
+            // not flip back to one already known not to have prices.
+            ranking.sort_by_key(|&i| candidates[i].unknown);
+            let overridden = planned
+                .override_id
+                .and_then(|id| candidates.iter().position(|c| c.id == Some(id)));
+            // An override is priced as chosen; the automatic choice falls
+            // back to the next candidate when the provider does not know it.
+            let mut attempts = overridden.map_or_else(|| ranking.clone(), |i| vec![i]);
+            // A closed Holding's closes will not appear later: once a Listing
+            // is known to have none, it is not asked again.
+            if planned.held_until.is_some() && overridden.is_none() {
+                attempts.retain(|&i| !candidates[i].unknown);
+            }
+            let mut chosen = ranking.first().copied();
+            if !providers.prices.is_empty() {
+                let to = planned.held_until.map_or(self.today, |d| d.min(self.today));
+                let closed = planned.held_until.is_some();
+                for (n, &i) in attempts.iter().enumerate() {
+                    let last_attempt = n + 1 == attempts.len();
+                    let listing = &candidates[i];
+                    let reference = ListingRef {
+                        exchange: listing.exchange.clone(),
+                        ticker: listing.ticker.clone(),
+                    };
+                    let mut unknown = false;
+                    let proven = listing.has_close_within(planned.first_trade, to);
+                    for (from, to) in missing_ranges(listing, planned.first_trade, to, closed) {
+                        let result = providers
+                            .prices
+                            .first(|p| p.daily_closes(&reference, from, to))
+                            .and_then(|(series, source)| {
+                                // Not a single close over a week held, from a
+                                // Listing without closes in that time: the
+                                // source has no history for it (Yahoo knows
+                                // some symbols for a few recent days only).
+                                if !proven
+                                    && series.closes.is_empty()
+                                    && (to - from).num_days() >= 7
+                                {
+                                    Err(vec![(source, ProviderError::NotFound)])
+                                } else {
+                                    Ok((series, source))
+                                }
+                            })
+                            .map_err(|errors| {
+                                unknown = errors.iter().all(|(_, e)| *e == ProviderError::NotFound);
+                                let (source, message) = describe(&errors);
+                                if !unknown || last_attempt {
+                                    fetched.failures.push(RefreshFailure {
+                                        subject: format!(
+                                            "{} ({})",
+                                            reference.ticker, reference.exchange
+                                        ),
+                                        source,
+                                        message: message.clone(),
+                                    });
+                                }
+                                message
+                            });
+                        let failed = result.is_err();
+                        fetched.prices.push(PriceFetch {
+                            from,
+                            to,
+                            isin: planned.isin.clone(),
+                            listing: reference.clone(),
+                            fetched_at: now_utc(),
+                            result,
+                        });
+                        if failed && unknown {
+                            break;
+                        }
+                    }
+                    if !unknown {
+                        if overridden.is_none() {
+                            chosen = Some(i);
+                        }
+                        break;
+                    }
+                }
+            }
+            if let Some(i) = chosen {
                 fetched.choices.push((
                     planned.isin.clone(),
                     candidates[i].exchange.clone(),
                     candidates[i].ticker.clone(),
                 ));
-            }
-            let effective = planned
-                .override_id
-                .and_then(|id| candidates.iter().position(|c| c.id == Some(id)))
-                .or(automatic);
-            let Some(i) = effective else {
-                continue;
-            };
-            if providers.prices.is_empty() {
-                continue;
-            }
-            let listing = &candidates[i];
-            let to = planned.held_until.map_or(self.today, |d| d.min(self.today));
-            let reference = ListingRef {
-                exchange: listing.exchange.clone(),
-                ticker: listing.ticker.clone(),
-            };
-            let closed = planned.held_until.is_some();
-            for (from, to) in missing_ranges(listing, planned.first_trade, to, closed) {
-                let result = providers
-                    .prices
-                    .first(|p| p.daily_closes(&reference, from, to))
-                    .map_err(|errors| {
-                        let (source, message) = describe(&errors);
-                        fetched.failures.push(RefreshFailure {
-                            subject: format!("{} ({})", reference.ticker, reference.exchange),
-                            source,
-                            message: message.clone(),
-                        });
-                        message
-                    });
-                fetched.prices.push(PriceFetch {
-                    from,
-                    to,
-                    isin: planned.isin.clone(),
-                    listing: reference.clone(),
-                    fetched_at: now_utc(),
-                    result,
-                });
             }
         }
         fetched
@@ -623,13 +693,16 @@ fn missing_ranges(
     to: NaiveDate,
     closed: bool,
 ) -> Vec<(NaiveDate, NaiveDate)> {
+    // Coverage without a single stored close in the days held (e.g. a full
+    // history the source served only a few recent days of) is not trusted.
+    let has_close_held = listing.has_close_within(first_trade, to);
     let covered_to = if closed {
         listing.covered_to
     } else {
         listing.last_price.map(|d| d - chrono::Days::new(1))
     };
     let ranges = match (listing.covered_from, covered_to) {
-        (Some(covered), Some(last)) => vec![
+        (Some(covered), Some(last)) if has_close_held => vec![
             (first_trade, to.min(covered - chrono::Days::new(1))),
             (first_trade.max(last + chrono::Days::new(1)), to),
         ],

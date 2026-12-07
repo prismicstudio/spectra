@@ -69,6 +69,10 @@ pub struct PortfolioSummary {
     pub base_currency: Currency,
     /// Holdings value + cash value.
     pub value: Option<Money>,
+    /// The priced Holdings + cash value: what is known while some Holdings
+    /// are [`unpriced`](Self::unpriced) (then `value` is `None`); equal to
+    /// `value` otherwise. `None` without the rates the cash needs.
+    pub known_value: Option<Money>,
     /// Market value of the open Holdings at the latest closes and rates.
     pub holdings_value: Option<Money>,
     /// Open Holdings without a price or rate, which leave the value unknown.
@@ -92,6 +96,38 @@ pub struct ValueHistory {
     pub base_currency: Currency,
     /// One per calendar day, oldest first.
     pub points: Vec<ValuePoint>,
+    /// The Holdings that left days without an exact value, by first such
+    /// day.
+    pub estimated: Vec<EstimatedSpan>,
+}
+
+/// Why a Holding's value on a day is not exact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EstimateReason {
+    /// No close: left out of the value (which is unknown that day).
+    NoPrice,
+    /// A close but no exchange rate: left out likewise.
+    NoRate,
+    /// No market data at all for a closed Holding: valued at its last
+    /// trade price.
+    TradePrice,
+}
+
+/// A Holding that had no exact value on some days it was held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EstimatedSpan {
+    pub instrument: InstrumentRef,
+    /// The ISIN of the Holding it is part of now (it differs after an ISIN
+    /// change), to open its detail.
+    pub holding_isin: String,
+    pub reason: EstimateReason,
+    /// The first and last such day; days between may be exact.
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    /// How many such days.
+    pub days: u32,
 }
 
 /// The Period Return of the Portfolio over every range.
@@ -112,6 +148,12 @@ pub struct ValuePoint {
     /// day's rate. `None` (a gap) while something held has no close yet or
     /// a rate is missing.
     pub value: Option<Money>,
+    /// Like `value`, leaving out Holdings without a close or rate that day;
+    /// equal to `value` when nothing is left out. Only for display: Period
+    /// Returns use `value`.
+    pub known_value: Option<Money>,
+    /// `value` counts some Holding at its trade price (no market data).
+    pub estimated: bool,
     /// Deposits − Withdrawals up to and including that day.
     pub net_invested: Option<Money>,
 }
@@ -170,6 +212,12 @@ impl Spectra {
             .collect();
         let cash_value = total(base, cash.iter().map(|c| c.base));
         let value = total(base, [holdings_value, cash_value]);
+        let priced_value = total(
+            base,
+            open.iter()
+                .filter_map(|h| Some(Some(base_valuation(h)?.market_value))),
+        );
+        let known_value = total(base, [priced_value, cash_value]);
 
         let flows = |types: &[TransactionType]| {
             total(
@@ -206,6 +254,7 @@ impl Spectra {
         Ok(PortfolioSummary {
             base_currency: base,
             value,
+            known_value,
             holdings_value,
             unpriced,
             uncosted,
@@ -248,16 +297,27 @@ impl Spectra {
             return Ok(ValueHistory {
                 base_currency: base,
                 points,
+                estimated: Vec::new(),
             });
         };
 
         let (timeline, splits) = self.quantity_timeline(query.account, &to_base)?;
+        let closes = self.close_history()?;
+        let successor = self.successor_isins(query.account)?;
         let book = CloseBook {
-            closes: self.close_history()?,
-            successor: self.successor_isins(query.account)?,
+            trade_prices: fallback_trade_prices(&transactions, &timeline, &closes, &successor),
+            closes,
+            successor,
             splits,
         };
 
+        // The latest name of each ISIN, for the Holdings left unpriced.
+        let names: HashMap<String, InstrumentRef> = transactions
+            .iter()
+            .filter_map(|t| t.instrument.clone())
+            .map(|i| (i.isin.clone(), i))
+            .collect();
+        let mut spans: BTreeMap<(String, EstimateReason), EstimatedSpan> = BTreeMap::new();
         let mut flows = transactions.iter().peekable();
         let mut changes = timeline.iter().peekable();
         let mut held = &crate::holdings::Quantities::new();
@@ -282,23 +342,61 @@ impl Spectra {
             while let Some((_, quantities)) = changes.next_if(|(d, _)| *d <= day) {
                 held = quantities;
             }
-            let holdings = held.iter().map(|(isin, quantity)| {
-                let close = book.close_on(isin, day)?;
-                to_base.convert(Money::new(close.amount * quantity, close.currency), day)
-            });
-            let cash = cash
+            let mut estimated = false;
+            let holdings: Vec<Option<Money>> = held
                 .iter()
-                .map(|(&currency, &amount)| to_base.convert(Money::new(amount, currency), day));
+                .map(|(isin, quantity)| {
+                    let quote = book.quote_on(isin, day);
+                    let value = quote.and_then(|(close, _)| {
+                        to_base.convert(Money::new(close.amount * quantity, close.currency), day)
+                    });
+                    let reason = match (quote, value) {
+                        (None, _) => Some(EstimateReason::NoPrice),
+                        (Some(_), None) => Some(EstimateReason::NoRate),
+                        (Some((_, true)), Some(_)) => Some(EstimateReason::TradePrice),
+                        (Some((_, false)), Some(_)) => None,
+                    };
+                    if let Some(reason) = reason {
+                        estimated |= reason == EstimateReason::TradePrice;
+                        let span = spans
+                            .entry((isin.clone(), reason))
+                            .or_insert(EstimatedSpan {
+                                instrument: names.get(isin).cloned().unwrap_or(InstrumentRef {
+                                    isin: isin.clone(),
+                                    name: isin.clone(),
+                                }),
+                                holding_isin: book.successor.get(isin).unwrap_or(isin).clone(),
+                                reason,
+                                from: day,
+                                to: day,
+                                days: 0,
+                            });
+                        span.to = day;
+                        span.days += 1;
+                    }
+                    value
+                })
+                .collect();
+            let cash: Vec<Option<Money>> = cash
+                .iter()
+                .map(|(&currency, &amount)| to_base.convert(Money::new(amount, currency), day))
+                .collect();
+            let known = holdings.iter().flatten().map(|m| Some(*m));
             points.push(ValuePoint {
                 date: day,
-                value: total(base, holdings.chain(cash)),
+                value: total(base, holdings.iter().chain(&cash).copied()),
+                known_value: total(base, known.chain(cash.iter().copied())),
+                estimated,
                 net_invested: net_invested.map(|n| cents(Money::new(n, base))),
             });
             day = day + Days::new(1);
         }
+        let mut estimated: Vec<EstimatedSpan> = spans.into_values().collect();
+        estimated.sort_by(|a, b| (a.from, &a.instrument.name).cmp(&(b.from, &b.instrument.name)));
         Ok(ValueHistory {
             base_currency: base,
             points,
+            estimated,
         })
     }
 
@@ -313,6 +411,7 @@ impl Spectra {
                 date: p.date,
                 value: p.value.map(|v| v.amount),
                 capital: p.net_invested.map(|n| n.amount),
+                estimated: p.estimated,
             })
             .collect();
         Ok(PeriodReturns {
@@ -361,9 +460,12 @@ impl Spectra {
         };
 
         let (timeline, splits) = self.quantity_timeline(account, to_base)?;
+        let closes = self.close_history()?;
+        let successor = self.successor_isins(account)?;
         let book = CloseBook {
-            closes: self.close_history()?,
-            successor: self.successor_isins(account)?,
+            trade_prices: fallback_trade_prices(transactions, &timeline, &closes, &successor),
+            closes,
+            successor,
             splits,
         };
         let mut flows = flows.into_iter().peekable();
@@ -380,11 +482,13 @@ impl Spectra {
             while let Some((_, quantities)) = changes.next_if(|(d, _)| *d <= day) {
                 held = quantities;
             }
+            let mut estimated = false;
             let value = isins
                 .iter()
                 .filter_map(|isin| Some((*isin, *held.get(*isin)?)))
                 .map(|(isin, quantity)| {
-                    let close = book.close_on(&isin.to_string(), day)?;
+                    let (close, by_trade) = book.quote_on(&isin.to_string(), day)?;
+                    estimated |= by_trade;
                     to_base
                         .convert(Money::new(close.amount * quantity, close.currency), day)
                         .map(|m| m.amount)
@@ -394,6 +498,7 @@ impl Spectra {
                 date: day,
                 value,
                 capital,
+                estimated,
             });
             day = day + Days::new(1);
         }
@@ -472,14 +577,25 @@ pub(crate) struct CloseBook {
     /// The current ISIN of each ISIN an Instrument had before.
     pub successor: HashMap<String, String>,
     pub splits: Vec<crate::holdings::Split>,
+    /// Trade prices of closed Holdings without a single stored close (a
+    /// delisted share, a bond no source prices), to value the days held.
+    pub trade_prices: HashMap<String, BTreeMap<NaiveDate, Money>>,
 }
 
 impl CloseBook {
-    /// The close per unit held of `isin` on `day` (the last close on or
-    /// before it): a split-adjusted close from before a split is multiplied
-    /// back by the ratio of each split between its date and when it was
-    /// fetched.
-    pub fn close_on(&self, isin: &String, day: NaiveDate) -> Option<Money> {
+    /// The close per unit held of `isin` on `day`, and whether it is a trade
+    /// price (see [`trade_prices`](Self::trade_prices)) rather than a market
+    /// close.
+    pub fn quote_on(&self, isin: &String, day: NaiveDate) -> Option<(Money, bool)> {
+        self.market_close_on(isin, day)
+            .map(|close| (close, false))
+            .or_else(|| Some((self.trade_price_on(isin, day)?, true)))
+    }
+
+    /// The last market close on or before `day`: a split-adjusted close
+    /// from before a split is multiplied back by the ratio of each split
+    /// between its date and when it was fetched.
+    fn market_close_on(&self, isin: &String, day: NaiveDate) -> Option<Money> {
         let isins = [Some(isin), self.successor.get(isin)];
         let (date, close) = isins
             .into_iter()
@@ -496,6 +612,85 @@ impl CloseBook {
         }
         Some(Money::new(amount, close.money.currency))
     }
+
+    /// The last trade price of `isin` on or before `day`, per unit held
+    /// that day (divided by the ratio of each split since the trade).
+    fn trade_price_on(&self, isin: &String, day: NaiveDate) -> Option<Money> {
+        // After an ISIN change the units may carry no Trades of their own:
+        // the ISINs they had before (see `successor`) price them then.
+        let predecessors = self
+            .successor
+            .iter()
+            .filter(|(_, next)| *next == isin)
+            .map(|(previous, _)| previous);
+        let (date, price) = std::iter::once(isin)
+            .chain(predecessors)
+            .filter_map(|i| self.trade_prices.get(i)?.range(..=day).next_back())
+            .max_by_key(|(date, _)| **date)?;
+        let isins = [Some(isin), self.successor.get(isin)];
+        let mut amount = price.amount;
+        for split in &self.splits {
+            if isins.contains(&Some(&split.isin))
+                && *date < split.date
+                && split.date <= day
+                && !split.ratio.is_zero()
+            {
+                amount /= split.ratio;
+            }
+        }
+        Some(Money::new(amount, price.currency))
+    }
+}
+
+/// [`CloseBook::trade_prices`]: per ISIN no longer held at the end of
+/// `timeline` and without stored closes (nor its successor's), what each
+/// Trade paid per unit (gross / quantity) by date (the last of a day wins).
+pub(crate) fn fallback_trade_prices(
+    transactions: &[Transaction],
+    timeline: &crate::holdings::Timeline,
+    closes: &HashMap<String, BTreeMap<NaiveDate, StoredClose>>,
+    successor: &HashMap<String, String>,
+) -> HashMap<String, BTreeMap<NaiveDate, Money>> {
+    let still_held = |isin: &str| {
+        timeline
+            .last()
+            .and_then(|(_, q)| q.get(isin))
+            .is_some_and(|q| !q.is_zero())
+    };
+    let priced = |isin: &String| {
+        closes.contains_key(isin)
+            || successor
+                .get(isin)
+                .is_some_and(|next| closes.contains_key(next))
+    };
+    let mut prices: HashMap<String, BTreeMap<NaiveDate, Money>> = HashMap::new();
+    let mut trades: Vec<_> = transactions
+        .iter()
+        .filter_map(|t| match (&t.instrument, &t.details) {
+            // What was paid per unit, not the quoted price: a bond is quoted
+            // in percent of its nominal value (`Koop 1.000 @ 105,9 EUR`
+            // costs 1.059,00).
+            (Some(instrument), TransactionDetails::Trade(trade)) if !trade.quantity.is_zero() => {
+                let per_unit = trade.gross.amount / trade.quantity;
+                Some((
+                    &instrument.isin,
+                    trade.executed_at,
+                    Money::new(per_unit, trade.gross.currency),
+                ))
+            }
+            _ => None,
+        })
+        .collect();
+    trades.sort_by_key(|(_, at, _)| *at);
+    for (isin, at, price) in trades {
+        if !still_held(isin) && !priced(isin) && !price.amount.is_zero() {
+            prices
+                .entry(isin.clone())
+                .or_default()
+                .insert(at.date(), price);
+        }
+    }
+    prices
 }
 
 /// The signed cash a Transaction moved, per currency. Internal plumbing

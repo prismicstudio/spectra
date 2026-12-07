@@ -42,12 +42,19 @@ impl FxPair {
     }
 }
 
-/// Open FX pairs without an Order Id, oldest first.
+/// Open FX pairs without an Order Id, oldest first. Legs are told apart by
+/// sign, not label: DEGIRO occasionally labels both legs `Valuta Debitering`.
 pub(super) fn open_pairs(pool: &Pool) -> Vec<FxPair> {
-    let credits = pool.open_of(RowKind::FxCredit);
+    let mut legs = pool.open_of(RowKind::FxDebit);
+    legs.extend(pool.open_of(RowKind::FxCredit));
+    legs.sort_by_key(|r| r.index);
+    let credits: Vec<&PoolRow> = legs
+        .iter()
+        .filter(|r| r.row.amount.is_some_and(|m| m.amount > Decimal::ZERO))
+        .collect();
     let mut used = Vec::new();
     let mut pairs = Vec::new();
-    for debit in pool.open_of(RowKind::FxDebit) {
+    for debit in &legs {
         let Some(sold) = debit.row.amount.filter(|m| m.amount < Decimal::ZERO) else {
             continue;
         };
@@ -63,7 +70,7 @@ pub(super) fn open_pairs(pool: &Pool) -> Vec<FxPair> {
                     .amount
                     .is_some_and(|m| m.amount > Decimal::ZERO && m.currency != sold.currency)
         });
-        if let Some(credit) = credit {
+        if let Some(&credit) = credit {
             used.push(credit.index);
             pairs.push(FxPair {
                 debit: debit.clone(),

@@ -32,7 +32,10 @@ export type TotalReturn = z.infer<typeof TotalReturnSchema>
 /** Mirrors `spectra_core::PortfolioSummary`. */
 export const PortfolioSummarySchema = z.object({
   baseCurrency: z.string(),
+  /** Null while a Holding is unpriced or a rate is missing. */
   value: MoneySchema.nullable(),
+  /** Priced Holdings + cash: shown, marked partial, while `value` is null. */
+  knownValue: MoneySchema.nullable(),
   holdingsValue: MoneySchema.nullable(),
   unpriced: z.array(InstrumentRefSchema),
   /** Holdings without a Base Currency cost: Realized P/L is unknown. */
@@ -51,16 +54,41 @@ export const ValuePointSchema = z.object({
   date: z.string(),
   /** Null is a gap: something held had no price or rate yet. */
   value: MoneySchema.nullable(),
+  /** The value leaving out what has no price or rate that day; display only. */
+  knownValue: MoneySchema.nullable(),
+  /** `value` counts some Holding at its trade price (no market data). */
+  estimated: z.boolean(),
   netInvested: MoneySchema.nullable(),
 })
 
 export type ValuePoint = z.infer<typeof ValuePointSchema>
+
+/** Mirrors `spectra_core::EstimateReason`. */
+export const EstimateReasonSchema = z.enum(["noPrice", "noRate", "tradePrice"])
+
+export type EstimateReason = z.infer<typeof EstimateReasonSchema>
+
+/** Mirrors `spectra_core::EstimatedSpan`. */
+export const EstimatedSpanSchema = z.object({
+  instrument: InstrumentRefSchema,
+  /** The Holding it belongs to now (differs after an ISIN change). */
+  holdingIsin: z.string(),
+  reason: EstimateReasonSchema,
+  /** First and last such day. */
+  from: z.string(),
+  to: z.string(),
+  days: z.number(),
+})
+
+export type EstimatedSpan = z.infer<typeof EstimatedSpanSchema>
 
 /** Mirrors `spectra_core::ValueHistory`. */
 export const ValueHistorySchema = z.object({
   baseCurrency: z.string(),
   /** One per calendar day, oldest first. */
   points: z.array(ValuePointSchema),
+  /** Holdings that left days without an exact value. */
+  estimated: z.array(EstimatedSpanSchema),
 })
 
 export type ValueHistory = z.infer<typeof ValueHistorySchema>
@@ -96,6 +124,8 @@ export const PeriodReturnSchema = z.object({
   gain: MoneySchema.nullable(),
   /** Time-Weighted Return in percent; null while unknown. */
   twrPct: z.string().nullable(),
+  /** Some day in the range had no exact value. */
+  estimated: z.boolean(),
 })
 
 export type PeriodReturn = z.infer<typeof PeriodReturnSchema>

@@ -8,6 +8,7 @@ import {
   seriesStart,
   useDashboardRange,
 } from "@/lib/period"
+import { EstimatedChip } from "@/components/estimated-chip"
 import { LoadError, Notice } from "@/components/status-message"
 
 import { FiguresPending, SignedAmount, Unknown } from "./figures"
@@ -55,6 +56,13 @@ function ValueHeadline() {
             <span className="text-[44px] leading-none font-semibold tracking-[-0.03em]">
               {data.value ? (
                 formatMoney(data.value)
+              ) : data.knownValue && data.unpriced.length > 0 && !pending ? (
+                <span title="Leaves out Holdings without a price">
+                  {formatMoney(data.knownValue)}
+                  <span className="ml-3 inline-flex h-6 items-center rounded-full bg-tx-unclassified px-2.5 align-middle text-xs font-medium tracking-normal text-tx-unclassified-foreground">
+                    Partial
+                  </span>
+                </span>
               ) : (
                 <Unknown className="h-11 w-64 align-baseline" />
               )}
@@ -76,15 +84,19 @@ function ValueHeadline() {
                 <span className="text-[13px] text-muted-foreground">
                   {start ? describePeriod(period, { start }) : null}
                 </span>
+                {period.estimated && <EstimatedChip />}
               </>
             ) : (
               <Skeleton className="h-4 w-40" />
             )}
           </div>
           {data.unpriced.length > 0 && !pending && (
-            <Notice className="mt-3">
-              No price or exchange rate yet:{" "}
-              {data.unpriced.map((i) => i.name).join(", ")}
+            <Notice tone="danger" className="mt-3">
+              {data.knownValue
+                ? "Leaves out Holdings without a price or exchange rate: "
+                : "No price or exchange rate yet: "}
+              {data.unpriced.map((i) => i.name).join(", ")}. Pick another
+              Listing on the Holding to price it.
             </Notice>
           )}
         </FiguresPending>

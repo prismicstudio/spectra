@@ -4,7 +4,15 @@ import type { PeriodRange, PeriodReturn } from "@/api/portfolio"
 import { describePeriod, rangeItems, seriesStart } from "./period"
 
 function ret(range: PeriodRange, from: string, clamped = false): PeriodReturn {
-  return { range, from, to: "2026-12-06", clamped, gain: null, twrPct: null }
+  return {
+    range,
+    from,
+    to: "2026-12-06",
+    clamped,
+    gain: null,
+    twrPct: null,
+    estimated: false,
+  }
 }
 
 const returns = [

@@ -9,7 +9,8 @@ use common::*;
 use spectra_core::market::fake::{FakeFx, FakePrices, FakeResolver};
 use spectra_core::market::{AssetType, ListingCandidate, Providers, RefreshRequest};
 use spectra_core::{
-    AccountId, Currency, Money, NaiveDate, PortfolioQuery, PortfolioSummary, Spectra, ValuePoint,
+    AccountId, Currency, EstimateReason, Money, NaiveDate, PortfolioQuery, PortfolioSummary,
+    Spectra, ValuePoint,
 };
 
 const ACME: &str = "NL0000000016";
@@ -223,6 +224,7 @@ fn the_summary_values_holdings_and_cash_and_breaks_down_total_return() {
     );
     assert_eq!(s.cash_value, Some(eur("536.07")));
     assert_eq!(s.value, Some(eur("962.07")));
+    assert_eq!(s.known_value, s.value, "nothing left out");
     assert_eq!(s.net_invested, Some(eur("900")));
     assert_eq!(s.net_dividends_this_year, Some(eur("4.25")));
 
@@ -618,4 +620,227 @@ fn closes_before_a_split_are_scaled_back_to_the_quantity_then_held() {
     // After the split: 20 × 24 and 20 × 25.
     assert_eq!(value_on("10"), Some(eur("1024")));
     assert_eq!(value_on("11"), Some(eur("1044")));
+}
+
+#[test]
+fn the_known_value_leaves_out_unpriced_holdings_while_the_value_stays_unknown() {
+    let w = world();
+    active_year(&w);
+    w.fx.rate("USD", date("2026-01-02"), "1.1");
+    w.fx.rate("USD", date("2026-11-25"), "1.25");
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-25"), "50");
+    // No GLOBEX close.
+    refresh(&w.spectra, "2026-11-27");
+
+    let s = summary(&w, "2026-11-27");
+    assert_eq!(s.value, None);
+    let unpriced: Vec<&str> = s.unpriced.iter().map(|i| i.isin.as_str()).collect();
+    assert_eq!(unpriced, [GLOBEX]);
+    // 5 ACME × 50 + cash 536.07.
+    assert_eq!(s.known_value, Some(eur("786.07")));
+
+    let history = w.spectra.value_history(&query("2026-11-27")).unwrap();
+    let last = history.points.last().unwrap();
+    assert_eq!(last.value, None);
+    assert_eq!(last.known_value, Some(eur("786.07")));
+
+    // Named with the days it left without a value, for the Dashboard.
+    let spans: Vec<_> = history
+        .estimated
+        .iter()
+        .map(|s| (s.instrument.isin.as_str(), s.to, s.reason))
+        .collect();
+    // ACME's only close is of 2026-11-25; GLOBEX has none.
+    assert_eq!(
+        spans,
+        [
+            (ACME, date("2026-11-24"), EstimateReason::NoPrice),
+            (GLOBEX, date("2026-11-27"), EstimateReason::NoPrice)
+        ]
+    );
+    assert!(history.estimated[0].days > 0);
+}
+
+#[test]
+fn a_closed_holding_without_any_close_is_valued_at_its_trade_prices() {
+    let w = world();
+    // A bond no price source knows: bought, then sold a week later.
+    let bond = format!("RABO CERT,{}", "XS0000000013");
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            cash("01-11-2026", "iDEAL Deposit", "2000,00"),
+            order(
+                "02-11-2026",
+                1,
+                &bond,
+                "Koop 10 @ 100 EUR",
+                "EUR",
+                "-1000,00",
+            ),
+            order(
+                "09-11-2026",
+                2,
+                &bond,
+                "Verkoop 10 @ 110 EUR",
+                "EUR",
+                "1100,00",
+            ),
+        ],
+    );
+    refresh(&w.spectra, "2026-11-12");
+
+    let history = w.spectra.value_history(&query("2026-11-12")).unwrap();
+    let on = |day: &str| {
+        history
+            .points
+            .iter()
+            .find(|p| p.date == date(day))
+            .unwrap()
+            .value
+    };
+    // Cash 999 + 10 × 100 while held at the buy price; no gap.
+    assert_eq!(on("2026-11-05"), Some(eur("1999")));
+    assert_eq!(on("2026-11-10"), Some(eur("2098")));
+    // Marked as estimated, on the days and in the returns over them.
+    let held = history
+        .points
+        .iter()
+        .find(|p| p.date == date("2026-11-05"))
+        .unwrap();
+    assert!(held.estimated);
+    assert!(!history.points.last().unwrap().estimated);
+    let spans: Vec<_> = history
+        .estimated
+        .iter()
+        .map(|s| (s.instrument.isin.as_str(), s.from, s.to, s.reason))
+        .collect();
+    assert_eq!(
+        spans,
+        [(
+            "XS0000000013",
+            date("2026-11-02"),
+            date("2026-11-08"),
+            EstimateReason::TradePrice
+        )]
+    );
+    let returns = w.spectra.portfolio_returns(&query("2026-11-12")).unwrap();
+    let all = returns.returns.last().unwrap();
+    assert!(all.estimated, "{all:?}");
+}
+
+#[test]
+fn an_open_holding_without_any_close_stays_a_gap() {
+    let w = world();
+    let bond = format!("RABO CERT,{}", "XS0000000013");
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            cash("01-11-2026", "iDEAL Deposit", "2000,00"),
+            order(
+                "02-11-2026",
+                1,
+                &bond,
+                "Koop 10 @ 100 EUR",
+                "EUR",
+                "-1000,00",
+            ),
+        ],
+    );
+    refresh(&w.spectra, "2026-11-12");
+
+    let history = w.spectra.value_history(&query("2026-11-12")).unwrap();
+    assert_eq!(history.points.last().unwrap().value, None);
+    assert_eq!(history.estimated.len(), 1);
+}
+
+#[test]
+fn a_bond_quoted_in_percent_is_valued_at_what_was_paid_per_unit() {
+    let w = world();
+    // 1.000 nominal at 105,9 % costs 1.059,00, not 105.900,00.
+    let bond = format!("RABO CERT,{}", "XS0000000013");
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            cash("01-11-2026", "iDEAL Deposit", "2000,00"),
+            order(
+                "02-11-2026",
+                1,
+                &bond,
+                "Koop 1.000 @ 105,9 EUR",
+                "EUR",
+                "-1059,00",
+            ),
+            order(
+                "09-11-2026",
+                2,
+                &bond,
+                "Verkoop 1.000 @ 115,44 EUR",
+                "EUR",
+                "1154,40",
+            ),
+        ],
+    );
+    refresh(&w.spectra, "2026-11-12");
+
+    let history = w.spectra.value_history(&query("2026-11-12")).unwrap();
+    let held = history
+        .points
+        .iter()
+        .find(|p| p.date == date("2026-11-05"))
+        .unwrap();
+    // Cash 2000 − 1060 + 1.000 × 1,059.
+    assert_eq!(held.value, Some(eur("1999")));
+}
+
+#[test]
+fn after_an_isin_change_without_market_data_the_old_trade_prices_value_the_new_units() {
+    let w = world();
+    let old = "XS0000000021";
+    let new = "XS0000000039";
+    let split = |date: &str, isin: &str, name: &str, quantity: &str, price: &str, amount: &str| {
+        vec![format!(
+            "{date},07:30,{date},{name},{isin},\"SPLIT AANPASSING: {quantity} {name} @ {price} EUR ({isin})\",,EUR,\"{amount}\",EUR,\"0,00\","
+        )]
+    };
+    import(
+        &w.spectra,
+        w.account,
+        &[
+            cash("01-11-2026", "iDEAL Deposit", "200,00"),
+            order(
+                "02-11-2026",
+                1,
+                &format!("OLD CO,{old}"),
+                "Koop 100 @ 1 EUR",
+                "EUR",
+                "-100,00",
+            ),
+            // 1:10 reverse split into a new ISIN.
+            split("05-11-2026", new, "NEW CO", "10", "10", "-100,00"),
+            split("05-11-2026", old, "OLD CO", "100", "1", "100,00"),
+            vec![format!(
+                "10-11-2026,15:00,10-11-2026,NEW CO,{new},DELISTING: Verkoop 10 @ 0 EUR,,EUR,\"0,00\",EUR,\"0,00\","
+            )],
+        ],
+    );
+    refresh(&w.spectra, "2026-11-12");
+
+    let history = w.spectra.value_history(&query("2026-11-12")).unwrap();
+    let on = |day: &str| {
+        history
+            .points
+            .iter()
+            .find(|p| p.date == date(day))
+            .unwrap()
+            .clone()
+    };
+    // Cash 99 + 10 new units at 1 / 0,1 = 10.
+    let after_split = on("2026-11-07");
+    assert_eq!(after_split.value, Some(eur("199")));
+    assert!(after_split.estimated);
 }

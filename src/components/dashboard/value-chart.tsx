@@ -23,11 +23,13 @@ import {
   parseIso,
   shortDate,
 } from "@/lib/chart-format"
-import { chartRows } from "./chart-range"
-import { LoadError, Notice } from "@/components/status-message"
+import { chartRows, type ChartRow } from "./chart-range"
+import { LoadError } from "@/components/status-message"
+import { EstimatedDialog } from "./estimated-dialog"
 
 const chartConfig = {
   value: { label: "Portfolio value", color: "var(--chart-1)" },
+  estimate: { label: "Estimated value", color: "var(--tx-unclassified)" },
   netInvested: { label: "Net invested", color: "var(--chart-3)" },
 } satisfies ChartConfig
 
@@ -55,7 +57,9 @@ export function ValueChart() {
     () => (data ? chartRows(data.points, period?.from) : []),
     [data, period]
   )
-  const hasGap = rows.some((r) => r.value === null)
+  const hasEstimate = rows.some((r) => r.estimate !== null)
+  // Days without a value may still be filled by the refresh.
+  const hasGap = data?.points.some((p) => p.value === null) ?? false
   const currency = data?.baseCurrency ?? "EUR"
   const axis = useMemo(() => currencyFormat(currency, 0), [currency])
   const exact = useMemo(() => currencyFormat(currency, 2), [currency])
@@ -140,20 +144,28 @@ export function ValueChart() {
                     labelFormatter={(label) =>
                       longDate.format(parseIso(String(label)))
                     }
-                    formatter={(value, name, item) => (
-                      <TooltipRow
-                        label={
-                          chartConfig[name as keyof typeof chartConfig]
-                            ?.label ?? String(name)
-                        }
-                        color={item.color}
-                        value={
-                          value == null
-                            ? "Unknown"
-                            : exact.format(Number(value))
-                        }
-                      />
-                    )}
+                    formatter={(value, name, item) =>
+                      // One value row per day: the exact one, or else the
+                      // estimate.
+                      (name === "estimate" &&
+                        (item.payload as ChartRow).value !== null) ||
+                      (name === "value" &&
+                        value == null &&
+                        (item.payload as ChartRow).estimate !== null) ? null : (
+                        <TooltipRow
+                          label={
+                            chartConfig[name as keyof typeof chartConfig]
+                              ?.label ?? String(name)
+                          }
+                          color={item.color}
+                          value={
+                            value == null
+                              ? "Unknown"
+                              : exact.format(Number(value))
+                          }
+                        />
+                      )
+                    }
                   />
                 }
               />
@@ -166,6 +178,18 @@ export function ValueChart() {
                 connectNulls={false}
                 isAnimationActive={false}
               />
+              {hasEstimate && (
+                <Line
+                  dataKey="estimate"
+                  type="monotone"
+                  stroke="var(--color-estimate)"
+                  strokeWidth={1.75}
+                  strokeDasharray="4 3"
+                  dot={false}
+                  connectNulls={false}
+                  isAnimationActive={false}
+                />
+              )}
               <Line
                 dataKey="netInvested"
                 type="stepAfter"
@@ -177,10 +201,14 @@ export function ValueChart() {
               />
             </AreaChart>
           </ChartContainer>
-          {hasGap && (
-            <Notice className="mt-3">
-              Gaps are days when a Holding had no price or exchange rate yet.
-            </Notice>
+          {(hasEstimate || rows.some((r) => r.value === null)) && (
+            <EstimatedDialog
+              spans={data.estimated.filter(
+                (s) =>
+                  s.to >= rows[0].date && s.from <= rows[rows.length - 1].date
+              )}
+              className="mt-3"
+            />
           )}
         </>
       )}

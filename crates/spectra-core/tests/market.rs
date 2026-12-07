@@ -241,6 +241,36 @@ fn a_fund_without_home_exchange_prefers_amsterdam_and_unknown_currency_venues_ar
 }
 
 #[test]
+fn without_home_exchange_the_composite_german_listing_comes_after_primary_venues() {
+    // A Jersey ETC: four EUR Listings, no home exchange.
+    let jersey = "JE0000000003";
+    let w = world();
+    w.resolver.set(
+        jersey,
+        Ok(vec![
+            listing("GR", "ETCG", Some("EUR")),
+            listing("GY", "ETCY", Some("EUR")),
+            listing("IM", "ETCM", Some("EUR")),
+            listing("NA", "ETCA", Some("EUR")),
+        ]),
+    );
+    import(
+        &w.spectra,
+        w.account,
+        &[order(
+            "03-11-2026",
+            2,
+            &format!("SILVER ETC,{jersey}"),
+            "Koop 1 @ 30 EUR",
+            "EUR",
+            "-30,00",
+        )],
+    );
+    refresh(&w.spectra, "2026-11-26", false);
+    assert_eq!(chosen(&w.spectra, jersey), pair("NA", "ETCA"));
+}
+
+#[test]
 fn listing_choice_falls_back_to_a_stable_tiebreak() {
     // A Cayman ISIN has no home exchange; no Listing in the Trades' currency.
     let cayman = "KYG000000004";
@@ -270,7 +300,8 @@ fn listing_choice_falls_back_to_a_stable_tiebreak() {
     // No CHF Listing: the unknown-currency venue is the best match.
     assert_eq!(chosen(&w.spectra, cayman), pair("LN", "CAYL"));
 
-    // With only known, non-matching currencies: lowest (exchange, ticker).
+    // With only known, non-matching currencies: the preferred exchange,
+    // then the lowest ticker.
     let other = "KYG000000012";
     w.resolver.set(
         other,
@@ -459,6 +490,8 @@ fn the_latest_stored_close_is_replaced_by_the_next_refresh() {
 #[test]
 fn automatic_refresh_runs_at_most_once_a_day_and_manual_refresh_forces_it() {
     let w = world();
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-25"), "50");
     refresh(&w.spectra, "2026-11-26", false);
     let calls = w.prices.calls().len();
 
@@ -903,4 +936,84 @@ fn a_closed_holding_gets_the_days_it_was_held_before_its_stored_closes() {
             .iter()
             .all(|(from, _)| *from > date("2026-11-19"))
     );
+}
+
+#[test]
+fn a_listing_the_price_source_does_not_know_falls_back_to_the_next_one() {
+    let w = world();
+    w.prices.close("GY", "AC1", "EUR", date("2026-11-25"), "51");
+
+    let report = refresh(&w.spectra, "2026-11-26", false);
+
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    let v = holding(&w.spectra, ACME).valuation.unwrap();
+    assert_eq!((v.exchange.as_str(), v.ticker.as_str()), ("GY", "AC1"));
+    assert_eq!(v.price.close, money("51", "EUR"));
+}
+
+#[test]
+fn a_listing_no_source_knows_is_a_failure_once_every_candidate_was_tried() {
+    let w = world();
+
+    let report = refresh(&w.spectra, "2026-11-26", false);
+
+    assert_eq!(report.failures.len(), 1, "{:?}", report.failures);
+    assert!(holding(&w.spectra, ACME).valuation.is_none());
+}
+
+#[test]
+fn a_listing_without_closes_over_the_days_held_falls_back_and_stays_last() {
+    let w = world();
+    // Amsterdam is known but has nothing for November.
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-12-01"), "49");
+    w.prices.close("GY", "AC1", "EUR", date("2026-11-25"), "51");
+
+    refresh(&w.spectra, "2026-11-26", false);
+    let v = holding(&w.spectra, ACME).valuation.unwrap();
+    assert_eq!((v.exchange.as_str(), v.ticker.as_str()), ("GY", "AC1"));
+
+    // The next refresh does not go back to the Listing without closes.
+    refresh(&w.spectra, "2026-11-27", false);
+    assert_eq!(chosen(&w.spectra, ACME), pair("GY", "AC1"));
+}
+
+#[test]
+fn a_temporary_failure_does_not_move_the_listing_choice() {
+    let w = world();
+    w.prices
+        .close("NA", "ACME", "EUR", date("2026-11-25"), "50");
+    w.prices.close("GY", "AC1", "EUR", date("2026-11-25"), "51");
+    refresh(&w.spectra, "2026-11-26", false);
+
+    w.prices
+        .fail_with(Some(ProviderError::RateLimited { retry_after: None }));
+    refresh(&w.spectra, "2026-11-27", false);
+    w.prices.fail_with(None);
+    refresh(&w.spectra, "2026-11-28", false);
+
+    assert_eq!(chosen(&w.spectra, ACME), pair("NA", "ACME"));
+}
+
+#[test]
+fn a_closed_holding_no_listing_has_closes_for_is_not_asked_again() {
+    let w = world();
+    import(
+        &w.spectra,
+        w.account,
+        &[order(
+            "05-11-2026",
+            2,
+            &format!("ACME HOLDING NV,{ACME}"),
+            "Verkoop 10 @ 46 EUR",
+            "EUR",
+            "460,00",
+        )],
+    );
+    refresh(&w.spectra, "2026-11-26", false);
+    let before = w.prices.calls().len();
+    assert!(before > 0);
+
+    refresh(&w.spectra, "2026-11-27", false);
+    assert_eq!(w.prices.calls().len(), before);
 }

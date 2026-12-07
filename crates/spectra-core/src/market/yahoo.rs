@@ -51,8 +51,32 @@ impl PriceProvider for Yahoo {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<PriceSeries, ProviderError> {
-        let symbol = exchanges::yahoo_symbol(&listing.exchange, &listing.ticker)
-            .ok_or(ProviderError::NotFound)?;
+        // A symbol Yahoo does not know, or knows without a single close over
+        // a week (it keeps some only for recent days), falls back to the
+        // exchange's next suffix; the empty answer stands if none has more.
+        let symbols = exchanges::yahoo_symbols(&listing.exchange, &listing.ticker);
+        let mut empty = None;
+        for symbol in symbols {
+            match self.chart(&symbol, from, to) {
+                Err(ProviderError::NotFound) => {}
+                Ok(series) if series.closes.is_empty() && (to - from).num_days() >= 7 => {
+                    empty.get_or_insert(series);
+                }
+                result => return result,
+            }
+        }
+        empty.ok_or(ProviderError::NotFound)
+    }
+}
+
+impl Yahoo {
+    /// The closes of one Yahoo symbol; `NotFound` when Yahoo does not know it.
+    fn chart(
+        &self,
+        symbol: &str,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<PriceSeries, ProviderError> {
         let start = from
             .and_hms_opt(0, 0, 0)
             .expect("midnight")

@@ -201,3 +201,25 @@ fn transactions_filter_by_date_type_instrument_and_account() {
         ]
     );
 }
+
+#[test]
+fn a_quantity_with_a_thousands_separator_is_a_trade() {
+    let (spectra, account) = workspace();
+    spectra
+        .commit_import(
+            account.id,
+            &nl_export(&[
+                "10-02-2021,09:15,10-02-2021,ACME HOLDING NV,NL0000000016,\"Verkoop 1.187 @ 0,6 EUR\",,EUR,\"712,20\",EUR,\"0,00\",00000000-0000-4000-8000-000000000002",
+                "04-02-2021,09:15,04-02-2021,ACME HOLDING NV,NL0000000016,DEGIRO Transactiekosten en/of kosten van derden,,EUR,\"-2,00\",EUR,\"-712,20\",00000000-0000-4000-8000-000000000001",
+                "04-02-2021,09:15,04-02-2021,ACME HOLDING NV,NL0000000016,\"Koop 1.187 @ 0,6 EUR\",,EUR,\"-712,20\",EUR,\"-710,20\",00000000-0000-4000-8000-000000000001",
+            ]),
+        )
+        .unwrap();
+
+    let all = transactions(&spectra);
+    let types: Vec<_> = all.iter().map(|t| t.transaction_type).collect();
+    assert_eq!(types, vec![TransactionType::Sell, TransactionType::Buy]);
+    for t in &all {
+        assert_eq!(trade(t).quantity, dec("1187"));
+    }
+}

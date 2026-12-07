@@ -495,3 +495,79 @@ fn a_warning_on_the_old_isin_follows_the_holding_after_an_isin_change() {
     assert_eq!(holding.instrument.isin, "NL0000000057");
     assert!(holding.quantity_warning);
 }
+
+#[test]
+fn an_isin_change_pair_without_product_names_is_a_corporate_action() {
+    let (spectra, account) = import(&[
+        vec![
+            row(
+                "01-06-2024",
+                NEWCO,
+                "WIJZIGING ISIN: Koop 10 @ 45,5 EUR",
+                Some(("-455,00", "EUR")),
+            ),
+            row(
+                "01-06-2024",
+                ACME,
+                "WIJZIGING ISIN: Verkoop 10 @ 45,5 EUR",
+                Some(("455,00", "EUR")),
+            ),
+        ],
+        acme_buy(),
+    ]);
+
+    let action = the_corporate_action(&spectra);
+    assert_eq!(
+        split_of(&action),
+        (dec("10"), "NL0000000016", dec("10"), "NL0000000057")
+    );
+    let holding = only(holdings(&spectra, Some(account)));
+    assert_eq!(holding.instrument.isin, "NL0000000057");
+}
+
+#[test]
+fn a_reverse_split_into_a_new_isin_of_part_of_the_units_leaves_the_rest_on_the_old_isin() {
+    let (spectra, account) = import(&[
+        vec![
+            row(
+                "01-06-2024",
+                ACME,
+                "DELISTING: Verkoop 2 @ 0 EUR",
+                Some(("0,00", "EUR")),
+            ),
+            row(
+                "01-06-2024",
+                ACME,
+                "Contante Verrekening Aandelen",
+                Some(("9,10", "EUR")),
+            ),
+            row(
+                "01-06-2024",
+                NEWCO,
+                "SPLIT AANPASSING: 2 ACME GROUP NV @ 182 EUR (NL0000000057)",
+                Some(("-364,00", "EUR")),
+            ),
+            row(
+                "01-06-2024",
+                ACME,
+                "SPLIT AANPASSING: 8 ACME HOLDING NV @ 45,5 EUR (NL0000000016)",
+                Some(("364,00", "EUR")),
+            ),
+        ],
+        acme_buy(),
+    ]);
+
+    let holding = only(holdings(&spectra, Some(account)));
+    assert_eq!(holding.instrument.isin, "NL0000000057");
+    assert_eq!(
+        costs(&holding),
+        (
+            dec("2"),
+            money("182.8", "EUR"),
+            money("365.6", "EUR"),
+            money("182.8", "EUR"),
+            money("365.6", "EUR"),
+        ),
+        "8 of 10 units moved at 8/10 of the 457,00 cost"
+    );
+}

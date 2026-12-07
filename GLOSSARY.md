@@ -60,7 +60,7 @@ An issuer-driven change to a Holding's quantity or Instrument (stock split, reve
 _Avoid_: Split (as the general term), product change
 
 **Internal**:
-A Transaction Type for cash plumbing inside the broker (cash sweeps, money-market transfers, payment reservations) that never changes the investor's position.
+A Transaction Type for cash plumbing inside the broker (cash sweeps, money-market transfers, payment reservations, a booking and its reversal) that never changes the investor's position.
 _Avoid_: Ignored, noise
 
 **Unclassified**:
@@ -95,6 +95,14 @@ Current market value of a Holding minus its Average Cost times quantity.
 **Total Return**:
 Everything the investment has earned since its first Transaction: Unrealized and Realized P/L, Net Dividends and Interest, less Fees.
 _Avoid_: Performance, profit
+
+**Known Value**:
+The Portfolio value counting only the Holdings that have a price and exchange rate, plus cash; shown, marked partial, while some Holding is unpriced. Never used for returns.
+_Avoid_: Estimated value
+
+**Estimated**:
+A value or Period Return that rests on days without an exact value: a closed Holding without any market data valued at its trade prices, or a Holding without a price left out.
+_Avoid_: Approximate, partial (for returns)
 
 **Period Return**:
 The gain over a chosen period: the change in market value minus the net capital added during it; Total Return is the Period Return over all time.

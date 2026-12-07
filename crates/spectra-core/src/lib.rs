@@ -54,8 +54,8 @@ pub use import::{
 pub use money::{Currency, Money};
 pub use period::{PeriodRange, PeriodReturn};
 pub use portfolio::{
-    CashBalance, PeriodReturns, PortfolioQuery, PortfolioSummary, TotalReturn, ValueHistory,
-    ValuePoint,
+    CashBalance, EstimateReason, EstimatedSpan, PeriodReturns, PortfolioQuery, PortfolioSummary,
+    TotalReturn, ValueHistory, ValuePoint,
 };
 pub use rusqlite;
 pub use rust_decimal::Decimal;
