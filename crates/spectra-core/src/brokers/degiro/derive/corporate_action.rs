@@ -2,7 +2,8 @@
 //! without Order Id: the old units going out and the new units (possibly of
 //! a new Instrument) coming in. Phrasings vary (`SPLIT AANPASSING: 10 X @
 //! 45,5 EUR (ISIN)`, `STOCK SPLIT: Buy 40 X@11,375 EUR`, `ISIN CHANGE: …`,
-//! `WIJZIGING ISIN: Verkoop …`, `PRODUCTWIJZIGING: Koop …`); some carry a
+//! `WIJZIGING ISIN: Verkoop 5 @ 22,795 EUR`, `PRODUCTWIJZIGING: Koop …`),
+//! with or without the product name before the `@`; some carry a
 //! Buy/Sell word, some only a signed amount (negative = units in, like a
 //! Buy), some neither. Amounts, when present, cancel out.
 //!
@@ -84,7 +85,7 @@ impl Leg {
 fn leg(row: &PoolRow) -> Option<Leg> {
     static PATTERN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"(?i)^[^:]+:\s*(?:(Koop|Buy|Verkoop|Sell)\s+)?([\d.]+(?:,\d+)?)\s+(.+?)\s*@\s*[\d.]+(?:,\d+)?\s*[A-Z]{3}(?:\s*\(([A-Z0-9]{12})\))?\s*$",
+            r"(?i)^[^:]+:\s*(?:(Koop|Buy|Verkoop|Sell)\s+)?([\d.]+(?:,\d+)?)(?:\s+(.+?))?\s*@\s*[\d.]+(?:,\d+)?\s*[A-Z]{3}(?:\s*\(([A-Z0-9]{12})\))?\s*$",
         )
         .expect("valid pattern")
     });
@@ -100,7 +101,9 @@ fn leg(row: &PoolRow) -> Option<Leg> {
     let name = if isin == r.isin && !r.product.is_empty() {
         r.product.clone()
     } else {
-        captures[3].to_owned()
+        captures
+            .get(3)
+            .map_or_else(|| r.product.clone(), |m| m.as_str().to_owned())
     };
     let amount = r.amount.filter(|m| !m.amount.is_zero());
     let side = match captures.get(1).map(|m| m.as_str().to_lowercase()) {

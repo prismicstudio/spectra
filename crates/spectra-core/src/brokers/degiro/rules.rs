@@ -47,8 +47,8 @@ pub(super) enum RowKind {
 /// The Classification Rule table: (case-insensitive regex on the
 /// description, kind). First match wins, so put specific patterns first.
 pub(super) const CLASSIFICATION_RULES: &[(&str, RowKind)] = &[
-    (r"^(Koop|Buy) \d+ @ ", RowKind::Buy),
-    (r"^(Verkoop|Sell) \d+ @ ", RowKind::Sell),
+    (r"^(Koop|Buy) [\d.]+(,\d+)? @ ", RowKind::Buy),
+    (r"^(Verkoop|Sell) [\d.]+(,\d+)? @ ", RowKind::Sell),
     (
         r"^DEGIRO (Transactiekosten en/of kosten van derden|Transaction and/or third party fees)$",
         RowKind::TransactionFee,

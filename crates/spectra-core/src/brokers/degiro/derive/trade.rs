@@ -34,7 +34,8 @@ pub(super) fn group(pool: &mut Pool) {
     }
 }
 
-/// One fill: `Koop 10 @ 45,5 EUR`.
+/// One fill: `Koop 10 @ 45,5 EUR`; quantities may group thousands
+/// with dots (`Koop 1.281 @ 0,382 EUR`).
 struct Fill {
     side: TradeSide,
     quantity: Decimal,
@@ -44,8 +45,10 @@ struct Fill {
 
 fn fill(row: &PoolRow) -> Option<Fill> {
     static TRADE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)^(Koop|Buy|Verkoop|Sell) (\d+(?:,\d+)?) @ ([\d.]+(?:,\d+)?) ([A-Z]{3})$")
-            .expect("valid pattern")
+        Regex::new(
+            r"(?i)^(Koop|Buy|Verkoop|Sell) ([\d.]+(?:,\d+)?) @ ([\d.]+(?:,\d+)?) ([A-Z]{3})$",
+        )
+        .expect("valid pattern")
     });
     let captures = TRADE.captures(row.row.description.trim())?;
     let side = match row.kind {
