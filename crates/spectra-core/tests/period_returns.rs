@@ -176,8 +176,9 @@ fn a_holdings_return_counts_market_value_sales_and_dividends_against_purchases()
     let all = of(&holding_returns(&w), PeriodRange::All);
     // 5 × 55 held − 456 paid + 274 received + 5 Dividend.
     assert_eq!(all.gain, Some(eur("98")));
-    // 500 → 550 plus the Dividend (+11%), then the sale day 549 / 550.
-    assert_eq!(all.twr_pct, Some("10.8".parse().unwrap()));
+    // The buy day 456 → 500, then 500 → 550 plus the Dividend (+11%), then
+    // the sale day 549 / 550.
+    assert_eq!(all.twr_pct, Some("21.49".parse().unwrap()));
     assert_eq!(all.from, date("2026-11-02"));
 }
 

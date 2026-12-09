@@ -185,11 +185,14 @@ fn measure(
     }
 }
 
-/// Chains each day's return, `(value − capital added that day) / value the
-/// day before`, so capital added or withdrawn does not count as return.
-/// Days with an unknown value are bridged: the next known day is measured
-/// against the last known one, with the capital added in between. Days
-/// with nothing invested before them contribute nothing.
+/// Chains each day's return, so capital added or withdrawn does not count
+/// as return. Capital added counts from the start of the day, capital
+/// withdrawn until its end: a day's return is `(value + withdrawn) / (value
+/// the day before + added)`. A deposit onto a near-empty Portfolio is so
+/// measured against the money actually invested that day, not against the
+/// cents left over the day before. Days with an unknown value are bridged:
+/// the next known day is measured against the last known one, with the
+/// capital added in between. Days with nothing invested contribute nothing.
 fn time_weighted<'a>(
     start: SeriesDay,
     days: impl Iterator<Item = &'a SeriesDay>,
@@ -204,8 +207,9 @@ fn time_weighted<'a>(
         added += capital - previous_capital;
         previous_capital = capital;
         let Some(value) = day.value else { continue };
-        if previous_value > Decimal::ZERO {
-            growth *= (value - added) / previous_value;
+        let invested_today = previous_value + added.max(Decimal::ZERO);
+        if invested_today > Decimal::ZERO {
+            growth *= (value - added.min(Decimal::ZERO)) / invested_today;
             invested = true;
         }
         previous_value = value;
@@ -274,6 +278,39 @@ mod tests {
         assert_eq!(all.gain.unwrap().amount, Decimal::from(121));
         assert_eq!(all.twr_pct, Some(Decimal::from(21)));
         assert!(!all.clamped);
+    }
+
+    #[test]
+    fn a_deposit_after_the_portfolio_was_emptied_is_measured_against_itself() {
+        // All but one cent is withdrawn, then 1000 is deposited and loses
+        // 0.5%: the cent left over must not magnify that loss.
+        let cents = |n: i64| Some(Decimal::new(n, 2));
+        let days: Vec<SeriesDay> = [
+            (cents(10_000), cents(10_000)),
+            (cents(1), cents(1)),
+            (cents(99_501), cents(100_001)),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (value, capital))| SeriesDay {
+            date: date("2026-01-01") + Days::new(i as u64),
+            value,
+            capital,
+            estimated: false,
+        })
+        .collect();
+        let all = of(&period_returns(&days, eur()), PeriodRange::All).clone();
+        assert_eq!(all.twr_pct, Some(Decimal::new(-5, 1)));
+    }
+
+    #[test]
+    fn withdrawing_everything_is_not_a_loss() {
+        let days = series(
+            "2026-01-01",
+            &[(Some(100), 100), (Some(110), 100), (Some(0), -10)],
+        );
+        let all = of(&period_returns(&days, eur()), PeriodRange::All).clone();
+        assert_eq!(all.twr_pct, Some(Decimal::from(10)));
     }
 
     #[test]
