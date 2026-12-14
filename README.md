@@ -1,6 +1,16 @@
-<h1 align="center">
+<p align="center">
   <img src="docs/assets/banner.svg" alt="Spectra" width="100%">
-</h1>
+</p>
+
+<h1 align="center">Spectra - local-first DEGIRO portfolio and dividend tracker</h1>
+
+<p align="center">
+  <a href="https://github.com/prismicstudio/spectra/releases"><strong>Download</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/prismicstudio/spectra/discussions">Discussions</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/prismicstudio/spectra/issues">Report a bug</a>
+</p>
 
 Spectra is an open-source, **local-first** desktop app that tracks your
 investment portfolio and dividends from your broker's own exports. It reads
@@ -119,8 +129,9 @@ amounts and Order Ids before sharing any part of it (for example in an issue).
 
 ## Install
 
-Installers for Windows, macOS (universal: Apple Silicon and Intel) and Linux
-are published on the [Releases page](https://github.com/prismicstudio/spectra/releases).
+Download the installer for Windows, macOS (universal: Apple Silicon and Intel)
+or Linux from the
+**[Releases page](https://github.com/prismicstudio/spectra/releases)**.
 
 | Platform | File                                     |
 | -------- | ---------------------------------------- |
@@ -166,6 +177,13 @@ bun run tauri build   # build installers into target/release/bundle/
 ```
 
 To run the checks and tests, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Questions and ideas
+
+Ask questions, share ideas and vote on what comes next in
+[Discussions](https://github.com/prismicstudio/spectra/discussions). Bugs and
+misclassified import rows go to
+[Issues](https://github.com/prismicstudio/spectra/issues).
 
 ## Contributing
 
