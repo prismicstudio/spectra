@@ -97,7 +97,8 @@ fn main() {
   Extension and core commands share one namespace: prefix Extension commands
   with the Extension id. Registering a name twice panics when the app starts.
 - `SpectraApp::run()` adds the standard plugins (log, opener, dialog, external
-  navigation) and opens `spectra.db` in the app-data directory.
+  navigation), the updater and its commands (ADR 0008), and opens `spectra.db`
+  in the app-data directory.
   `SpectraApp::configure(builder)` adds only the facade state and commands to a
   builder you control (used by the tests with Tauri's mock runtime);
   `open_with(..)` replaces how the facade is opened.

@@ -8,6 +8,8 @@ export const SettingsSchema = z.object({
   /** Whether the user chose the Base Currency, rather than it defaulting. */
   baseCurrencyChosen: z.boolean(),
   offlineMode: z.boolean(),
+  /** Whether Spectra checks for a new version on launch. */
+  updateChecks: z.boolean(),
 })
 
 export type Settings = z.infer<typeof SettingsSchema>
@@ -57,4 +59,9 @@ export function setBaseCurrency(currency: string) {
 /** Under Offline Mode the core contacts no service at all. */
 export function setOfflineMode(offline: boolean) {
   return command("set_offline_mode", z.null(), { offline })
+}
+
+/** Turns the update check on launch on or off; never under Offline Mode. */
+export function setUpdateChecks(enabled: boolean) {
+  return command("set_update_checks", z.null(), { enabled })
 }

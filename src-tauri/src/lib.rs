@@ -1,5 +1,6 @@
 mod commands;
 mod extension;
+mod updates;
 
 use spectra_core::Spectra;
 use tauri::webview::PageLoadEvent;
@@ -68,6 +69,8 @@ fn open_in_app_data<R: Runtime>(
 /// See `docs/extensions.md`.
 pub struct SpectraApp<R: Runtime> {
     extensions: Vec<AppExtension<R>>,
+    /// App-only commands, such as the update commands [`run`](Self::run) adds.
+    app_commands: Vec<CommandSet<R>>,
     open: Opener<R>,
 }
 
@@ -81,6 +84,7 @@ impl<R: Runtime> SpectraApp<R> {
     pub fn new() -> Self {
         Self {
             extensions: Vec::new(),
+            app_commands: Vec::new(),
             open: Box::new(open_in_app_data),
         }
     }
@@ -117,6 +121,7 @@ impl<R: Runtime> SpectraApp<R> {
     pub fn configure(self, builder: tauri::Builder<R>) -> tauri::Builder<R> {
         let mut core_extensions = Vec::new();
         let mut sets = vec![commands::core_commands()];
+        sets.extend(self.app_commands);
         for extension in self.extensions {
             core_extensions.push(extension.core);
             sets.extend(extension.commands);
@@ -134,8 +139,9 @@ impl<R: Runtime> SpectraApp<R> {
 }
 
 impl SpectraApp<tauri::Wry> {
-    /// Runs the desktop app with the standard plugins.
-    pub fn run(self) {
+    /// Runs the desktop app with the standard plugins and the updater.
+    pub fn run(mut self) {
+        self.app_commands.push(updates::commands());
         let builder = tauri::Builder::default()
             .plugin(
                 tauri_plugin_log::Builder::new()
@@ -155,6 +161,8 @@ impl SpectraApp<tauri::Wry> {
             )
             .plugin(tauri_plugin_opener::init())
             .plugin(tauri_plugin_dialog::init())
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .manage(updates::PendingUpdate::default())
             .plugin(external_navigation_plugin());
         self.configure(builder)
             .on_page_load(|webview, payload| {

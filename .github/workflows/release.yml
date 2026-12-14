@@ -5,6 +5,11 @@ name: Release
 # them to a GitHub Release. The release stays a draft while the builds run and
 # is published once every platform build has succeeded.
 #
+# The builds also sign updater bundles with the updater key (secrets
+# TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD), and the
+# publish job attaches the updater manifest, latest.json, built from their
+# signatures. Installed apps read it from the latest non-pre-release release.
+#
 # The git tag is the single source of truth for the version: the repository
 # keeps a `0.0.0` placeholder, and this workflow writes the tag's version into
 # src-tauri/tauri.conf.json before building. Tags with a pre-release suffix
@@ -67,21 +72,21 @@ jobs:
         include:
           - name: "Windows"
             platform: "windows-latest"
-            args: "--bundles nsis"
+            args: "--bundles nsis --config src-tauri/tauri.updater.conf.json"
             rustTargets: ""
             assetPattern: "[name]-[version]-[platform]-[arch][setup][ext]"
             uploadPlainBinary: false
             portableUpload: true
           - name: "macOS Universal"
             platform: "macos-latest"
-            args: "--target universal-apple-darwin --bundles dmg"
+            args: "--target universal-apple-darwin --bundles app,dmg --config src-tauri/tauri.updater.conf.json"
             rustTargets: "aarch64-apple-darwin,x86_64-apple-darwin"
             assetPattern: "[name]-[version]-[platform]-universal[setup][ext]"
             uploadPlainBinary: false
             portableUpload: false
           - name: "Linux"
             platform: "ubuntu-22.04"
-            args: "--bundles appimage,deb"
+            args: "--bundles appimage,deb --config src-tauri/tauri.updater.conf.json"
             rustTargets: ""
             assetPattern: "[name]-[version]-[platform]-[arch][setup][ext]"
             uploadPlainBinary: false
@@ -138,13 +143,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_SIGNING_IDENTITY: ${{ startsWith(matrix.platform, 'macos-') && '-' || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.id }}
           retryAttempts: 2
           args: ${{ matrix.args }}
           releaseAssetNamePattern: ${{ matrix.assetPattern }}
           uploadPlainBinary: ${{ matrix.uploadPlainBinary }}
+          # The publish job writes latest.json once from the uploaded
+          # signatures: written here, parallel builds would race on it.
           uploadUpdaterJson: false
+          uploadUpdaterSignatures: true
 
       - name: Upload Windows portable executable
         if: matrix.portableUpload
@@ -189,14 +199,31 @@ jobs:
             echo "- Artifacts: \`${{ steps.tauri.outputs.artifactPaths }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Publish the draft once every platform build has uploaded its assets. If any
-  # build fails, the release stays a draft so a partial release is never public.
+  # Attach the updater manifest and publish the draft once every platform build
+  # has uploaded its assets. If any build fails, or a platform has no signed
+  # updater bundle, the release stays a draft so a partial release is never
+  # public.
   publish-release:
     needs: [create-release, publish-tauri]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Attach the updater manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.id }}
+          TAG: ${{ github.ref_name }}
+        run: bun scripts/updater-manifest.ts
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

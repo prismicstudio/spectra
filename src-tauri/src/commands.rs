@@ -52,6 +52,14 @@ pub struct CommandError {
     message: String,
 }
 
+impl CommandError {
+    /// An error outside the core; `kind` is one of `CommandError`'s kinds in
+    /// `src/lib/ipc.ts`.
+    pub(crate) fn new(kind: &'static str, message: String) -> Self {
+        Self { kind, message }
+    }
+}
+
 impl From<spectra_core::Error> for CommandError {
     fn from(error: spectra_core::Error) -> Self {
         use spectra_core::Error::*;
@@ -112,6 +120,7 @@ pub(crate) fn core_commands<R: tauri::Runtime>() -> crate::CommandSet<R> {
         settings,
         set_base_currency,
         set_offline_mode,
+        set_update_checks,
     ]
 }
 
@@ -355,4 +364,9 @@ pub fn set_base_currency(core: State<'_, Core>, currency: Currency) -> CommandRe
 #[tauri::command]
 pub fn set_offline_mode(core: State<'_, Core>, offline: bool) -> CommandResult<()> {
     core.with(|s| s.set_offline_mode(offline))
+}
+
+#[tauri::command]
+pub fn set_update_checks(core: State<'_, Core>, enabled: bool) -> CommandResult<()> {
+    core.with(|s| s.set_update_checks(enabled))
 }
