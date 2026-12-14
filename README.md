@@ -5,7 +5,7 @@
 <h1 align="center">Spectra - local-first DEGIRO portfolio and dividend tracker</h1>
 
 <p align="center">
-  <a href="https://github.com/prismicstudio/spectra/releases"><strong>Download</strong></a>
+  <a href="https://github.com/prismicstudio/spectra/releases/latest"><strong>Download</strong></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/prismicstudio/spectra/discussions">Discussions</a>
   &nbsp;·&nbsp;
@@ -41,10 +41,10 @@ and allocation.
   </tr>
 </table>
 
-> **Status: early development.** Spectra is working towards its first release
-> (the MVP described below). Not everything listed here is implemented yet;
-> see the [open issues](https://github.com/prismicstudio/spectra/issues) for
-> progress.
+> **Status: 0.1.0, the first release.** Spectra is young: expect rough edges,
+> and keep a backup (Settings > Data). See the
+> [open issues](https://github.com/prismicstudio/spectra/issues) for what is
+> being worked on.
 
 ## Why Spectra
 
@@ -77,7 +77,7 @@ it cannot classify lands in a review list where you choose the type yourself.
 - **Open source** under the [AGPL-3.0](LICENSE), so you can check all of the
   above yourself.
 
-## What it does (MVP scope)
+## What it does
 
 - Import a broker export with a preview: rows per Transaction Type, new versus
   already-imported rows and the date range. Re-importing an overlapping export
@@ -95,9 +95,9 @@ it cannot classify lands in a review list where you choose the type yourself.
 
 ## Supported brokers
 
-| Broker | Export                            | Status      |
-| ------ | --------------------------------- | ----------- |
-| DEGIRO | Account statement (`Account.csv`) | In progress |
+| Broker | Export                            | Status    |
+| ------ | --------------------------------- | --------- |
+| DEGIRO | Account statement (`Account.csv`) | Supported |
 
 The DEGIRO import recognises the column headers in any export language, and
 reads the descriptions whether they are written in Dutch or English.
@@ -131,7 +131,7 @@ amounts and Order Ids before sharing any part of it (for example in an issue).
 
 Download the installer for Windows, macOS (universal: Apple Silicon and Intel)
 or Linux from the
-**[Releases page](https://github.com/prismicstudio/spectra/releases)**.
+**[latest release](https://github.com/prismicstudio/spectra/releases/latest)**.
 
 | Platform | File                                     |
 | -------- | ---------------------------------------- |
