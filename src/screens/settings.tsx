@@ -10,6 +10,7 @@ import {
   SettingsSection,
 } from "@/components/settings-section"
 import { ErrorMessage } from "@/components/status-message"
+import { UpdateSettings } from "@/components/update-settings"
 import { Button } from "@/components/ui/button"
 import { reloadAccounts } from "@/hooks/use-accounts"
 import { invalidate } from "@/hooks/use-market-data"
@@ -21,6 +22,7 @@ export function SettingsScreen() {
     <div className="flex flex-col pb-4">
       <GeneralSettings />
       <PrivacySettings />
+      <UpdateSettings />
       <DataSection />
     </div>
   )

@@ -1,4 +1,5 @@
-//! User settings: the Base Currency and Offline Mode, stored as key/value
+//! User settings: the Base Currency, Offline Mode and automatic update
+//! checks, stored as key/value
 //! rows in `settings` (also used for internal state such as the derivation
 //! rules version); a missing key means the default.
 
@@ -9,6 +10,7 @@ use crate::{Currency, Error, Result, Spectra};
 
 const BASE_CURRENCY: &str = "base_currency";
 const OFFLINE_MODE: &str = "offline_mode";
+const UPDATE_CHECKS: &str = "update_checks";
 
 /// View model of the settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -21,6 +23,9 @@ pub struct Settings {
     pub base_currency_chosen: bool,
     /// No network requests at all; work from stored data only.
     pub offline_mode: bool,
+    /// Whether the app checks for a new version on launch (default on).
+    /// Never under Offline Mode.
+    pub update_checks: bool,
 }
 
 impl Settings {
@@ -39,6 +44,7 @@ impl Spectra {
             base_currency: self.base_currency()?,
             base_currency_chosen: self.setting(BASE_CURRENCY)?.is_some(),
             offline_mode: self.setting(OFFLINE_MODE)?.as_deref() == Some("true"),
+            update_checks: self.setting(UPDATE_CHECKS)?.as_deref() != Some("false"),
         })
     }
 
@@ -63,6 +69,11 @@ impl Spectra {
     /// Turns Offline Mode on or off.
     pub fn set_offline_mode(&self, offline: bool) -> Result<()> {
         self.set_setting(OFFLINE_MODE, Some(if offline { "true" } else { "false" }))
+    }
+
+    /// Turns the automatic update check on launch on or off.
+    pub fn set_update_checks(&self, enabled: bool) -> Result<()> {
+        self.set_setting(UPDATE_CHECKS, Some(if enabled { "true" } else { "false" }))
     }
 
     pub(crate) fn setting(&self, key: &str) -> Result<Option<String>> {

@@ -59,6 +59,9 @@ it cannot classify lands in a review list where you choose the type yourself.
   keyless public sources. Only instrument identifiers (ISINs, tickers),
   currencies and dates are sent, never your quantities, amounts or account
   details.
+- **Update checks you can turn off.** On launch Spectra asks GitHub whether a
+  new version exists; nothing about you or your Portfolio is sent. Turn it off
+  under Settings > Updates.
 - **Offline Mode** blocks every network request. The app keeps working with the
   last known prices.
 - **Open source** under the [AGPL-3.0](LICENSE), so you can check all of the
@@ -137,6 +140,11 @@ launch:
   `xattr -dr com.apple.quarantine /Applications/Spectra.app`.
 - **Linux**: make the AppImage executable (`chmod +x Spectra-*.AppImage`) or
   install the `.deb` with `sudo apt install ./Spectra-*.deb`.
+
+Once installed, Spectra offers new versions itself and installs them after
+checking their signature. The `.deb` package and the Windows portable
+executable cannot replace themselves: for those, Spectra links to the new
+release to download.
 
 ## Build from source
 

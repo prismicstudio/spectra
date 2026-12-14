@@ -160,6 +160,12 @@ const services = [
     purpose: "The same ECB rates, when the ECB is unreachable",
     sent: "Currency codes and a date range",
   },
+  {
+    name: "GitHub",
+    purpose:
+      "Checks for a new version of Spectra on launch, unless turned off under Updates, and downloads it",
+    sent: "Nothing but the request for the latest release's files",
+  },
 ]
 
 /** Which services Spectra contacts and what it sends them. */

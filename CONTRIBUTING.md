@@ -102,7 +102,17 @@ and `src-tauri/tauri.conf.json` keep a `0.0.0` placeholder; do not bump them.
    macOS (universal) and Linux installers, and attaches them to a **draft**
    GitHub Release named after the tag. Tags with a suffix after `-` (such as
    `-rc.1`) are marked as pre-releases.
-3. Check the assets, edit the notes and publish the draft.
+3. The builds sign their updater bundles with the updater key, and once every
+   build has succeeded the workflow attaches `latest.json` (the updater
+   manifest, with the release notes) and publishes the release. Installed apps
+   offer it on their next launch, unless it is a pre-release (ADR 0008).
+
+The updater key lives in the repository secrets `TAURI_SIGNING_PRIVATE_KEY`
+and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; its public half is in
+`src-tauri/tauri.conf.json`. Losing the key means installed apps can never
+verify an update again, so keep a backup outside GitHub. Local builds skip
+the updater bundles; `--config src-tauri/tauri.updater.conf.json` turns them
+on and then needs the key.
 
 Local builds (`bun run tauri dev` / `build`) report version `0.0.0`. Builds are
 unsigned for now.

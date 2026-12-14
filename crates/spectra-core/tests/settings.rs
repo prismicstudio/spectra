@@ -1,4 +1,4 @@
-//! Settings: Base Currency and Offline Mode, persisted in the database.
+//! Settings: Base Currency, Offline Mode and update checks, persisted in the database.
 
 use spectra_core::{Currency, Error, Settings, Spectra};
 
@@ -7,7 +7,7 @@ fn ccy(code: &str) -> Currency {
 }
 
 #[test]
-fn defaults_are_euro_and_online() {
+fn defaults_are_euro_online_and_checking_for_updates() {
     let spectra = Spectra::open_in_memory().unwrap();
     assert_eq!(
         spectra.settings().unwrap(),
@@ -15,6 +15,7 @@ fn defaults_are_euro_and_online() {
             base_currency: ccy("EUR"),
             base_currency_chosen: false,
             offline_mode: false,
+            update_checks: true,
         }
     );
 }
@@ -27,6 +28,7 @@ fn settings_survive_reopening_the_database() {
         let spectra = Spectra::open(&path).unwrap();
         spectra.set_base_currency(ccy("USD")).unwrap();
         spectra.set_offline_mode(true).unwrap();
+        spectra.set_update_checks(false).unwrap();
     }
     let spectra = Spectra::open(&path).unwrap();
     assert_eq!(
@@ -35,6 +37,7 @@ fn settings_survive_reopening_the_database() {
             base_currency: ccy("USD"),
             base_currency_chosen: true,
             offline_mode: true,
+            update_checks: false,
         }
     );
 }

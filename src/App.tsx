@@ -6,10 +6,13 @@ import type { Registry, ScreenRoute } from "@/app/registry"
 import { RegistryContext } from "@/app/registry-context"
 import { AppShell, ScreenHeader } from "@/components/app-shell"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { UpdateDialog } from "@/components/update-dialog"
 import { startAutoRefresh } from "@/hooks/use-market-data"
+import { startUpdateCheck } from "@/hooks/use-update"
 
 export default function App({ registry }: { registry: Registry }) {
   useEffect(startAutoRefresh, [])
+  useEffect(startUpdateCheck, [])
   return (
     <RegistryContext value={registry}>
       <TooltipProvider>
@@ -28,6 +31,7 @@ export default function App({ registry }: { registry: Registry }) {
             </Route>
           </Routes>
         </HashRouter>
+        <UpdateDialog />
       </TooltipProvider>
     </RegistryContext>
   )
