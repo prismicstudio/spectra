@@ -12,8 +12,8 @@ import { cn } from "@/lib/utils"
  * registry (ADR 0005), so Extension nav items appear without changes.
  *
  * The window title bar is the top band of the canvas and doubles as the
- * sidebar header: the wordmark sits in it, so the canvas runs edge to edge
- * and the sheet starts right below it.
+ * sidebar header: the wordmark sits in it (except on macOS, see `TitleBar`),
+ * so the canvas runs edge to edge and the sheet starts right below it.
  *
  * Layout vars, set on the shell root so every part lines up to them:
  * - `--titlebar-height`: the title bar, equal to `--shell-header-height`.

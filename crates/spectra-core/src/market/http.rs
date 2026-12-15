@@ -5,6 +5,8 @@
 
 use std::time::Duration;
 
+use ureq::tls::{RootCerts, TlsConfig};
+
 use super::ProviderError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +99,9 @@ pub(crate) fn send(
 }
 
 /// The real client: blocking `ureq` with rustls, no cookies, short timeouts.
+/// It trusts the certificates the operating system trusts, not a bundled
+/// list: company networks that inspect HTTPS re-sign it with their own root,
+/// which is installed only there.
 pub struct UreqClient {
     agent: ureq::Agent,
 }
@@ -106,6 +111,11 @@ impl Default for UreqClient {
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(30)))
             .http_status_as_error(false)
+            .tls_config(
+                TlsConfig::builder()
+                    .root_certs(RootCerts::PlatformVerifier)
+                    .build(),
+            )
             .build();
         Self {
             agent: config.into(),
