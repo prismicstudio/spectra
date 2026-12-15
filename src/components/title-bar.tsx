@@ -15,10 +15,10 @@ import { cn } from "@/lib/utils"
  *   carries minimize, maximize/restore and close.
  * - macOS: the window keeps native decorations with an overlay title bar
  *   (`tauri.macos.conf.json`). The traffic lights sit at the bar's left
- *   edge, positioned to centre in `--titlebar-height` (48px: y 17), and
- *   `children` move right to clear them.
+ *   edge, positioned to centre in `--titlebar-height` (48px: y 17). As is
+ *   usual there, nothing sits beside them: `children` are not shown.
  *
- * `children` (the sidebar header) fill the left of the bar.
+ * `children` (the wordmark) fill the left of the bar on Windows and Linux.
  */
 export function TitleBar({ children }: { children?: ReactNode }) {
   return (
@@ -26,17 +26,12 @@ export function TitleBar({ children }: { children?: ReactNode }) {
       data-tauri-drag-region="deep"
       className="flex h-(--titlebar-height) shrink-0 items-stretch bg-canvas"
     >
-      <div
-        className={cn(
-          "flex min-w-0 flex-1 items-center",
-          // Traffic lights: three 12px buttons 8px apart from x 20 end at
-          // 72px; with the children's own 20px padding this leaves 12px.
-          IS_MAC && "pl-16"
-        )}
-      >
-        {children}
-      </div>
-      {!IS_MAC && <WindowControls />}
+      {!IS_MAC && (
+        <>
+          <div className="flex min-w-0 flex-1 items-center">{children}</div>
+          <WindowControls />
+        </>
+      )}
     </div>
   )
 }
